@@ -3,9 +3,8 @@ run-name: "인벤 출석 · ${{ github.event_name }} · ${{ inputs.mode || 'full
 
 on:
   schedule:
-    # 일회성 예약 시험: 2026-10-28T13:50:00+09:00 / 확인 후 정규 일정으로 복원.
-    - cron: '50 13 28 10 *'
-      timezone: Asia/Seoul
+    # 일회성 UTC 예약 시험: 2026-10-28T05:00:00+00:00 / 완료 후 정규 일정 복원.
+    - cron: '0 5 28 10 *'
   workflow_dispatch:
     inputs:
       mode:
@@ -23,8 +22,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  run:
+  calendar:
     if: github.event_name == 'workflow_dispatch' || vars.RUN_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      eligible: ${{ steps.date.outputs.eligible }}
+    steps:
+      - name: Check Korean calendar
+        id: date
+        env:
+          TRIGGER: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+        run: |
+          python3 - <<'PYCODE'
+          import os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          now = datetime.now(ZoneInfo('Asia/Seoul'))
+          skip = os.environ['TRIGGER'] == 'schedule' and os.environ['CRON'] == '0 23 * * *' and now.day == 1
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write('eligible=' + ('false' if skip else 'true') + '\n')
+          print('한국 날짜:', now.date(), '/ 1일 오전 8시 보상 작업 생략:', skip)
+          PYCODE
+  run:
+    needs: calendar
+    if: needs.calendar.outputs.eligible == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
