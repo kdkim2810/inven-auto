@@ -3,8 +3,10 @@ run-name: "인벤 출석 · ${{ github.event_name }} · ${{ inputs.mode || 'full
 
 on:
   schedule:
-    # 진단용 임시 5분 간격. 첫 schedule 실행 확인 후 즉시 정규 일정 복원.
-    - cron: '*/5 * * * *'
+    # UTC 23:00 = 한국 다음 날 08:00. 1일 08시는 아래 날짜 검사에서 제외.
+    - cron: '0 23 * * *'
+    # UTC 02:30 = 한국 1일 11:30 (마블 공식 점검 종료 + 30분).
+    - cron: '30 2 1 * *'
   workflow_dispatch:
     inputs:
       mode:
