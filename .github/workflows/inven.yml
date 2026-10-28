@@ -1,0 +1,62 @@
+name: Inven daily check-in
+
+on:
+  schedule:
+    # UTC 02:17 = 한국 11:17. 매달 1일 11시까지의 점검도 피합니다.
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check: 로그인·화면 점검 / free: 무료만 / full: 추가 2회 포함'
+        required: true
+        default: check
+        type: choice
+        options: [check, free, full]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: inven-daily
+  cancel-in-progress: false
+
+jobs:
+  run:
+    # 인증 점검과 수동 실행 확인 후 RUN_ENABLED=true를 설정하세요.
+    if: github.event_name == 'workflow_dispatch' || vars.RUN_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      INVEN_ID: ${{ secrets.INVEN_ID }}
+      INVEN_PASSWORD: ${{ secrets.INVEN_PASSWORD }}
+      INVEN_NICKNAME: ${{ vars.INVEN_NICKNAME || '활강' }}
+      RUN_MODE: ${{ inputs.mode || 'full' }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: Offline checks
+        run: python -m unittest discover -s tests -v
+      - name: Run
+        shell: bash
+        run: |
+          case "$RUN_MODE" in
+            check) python main.py --check-only ;;
+            free) python main.py --free-only ;;
+            full) python main.py ;;
+            *) exit 2 ;;
+          esac
+      - name: Save sanitized result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: inven-result-${{ github.run_id }}-${{ github.run_attempt }}
+          path: result.json
+          if-no-files-found: ignore
+          retention-days: 7
