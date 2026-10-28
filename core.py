@@ -4,7 +4,9 @@ from dataclasses import dataclass
 
 
 class StopRun(RuntimeError):
-    pass
+    def __init__(self, message, code="PROCESS_STOPPED"):
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass
@@ -54,7 +56,7 @@ class Budget:
 
     def reserve(self, price):
         if price is None or price != 100 or self.reserved + price > self.limit:
-            raise StopRun("승인된 추가 주사위 가격/일일 지출 한도를 벗어났습니다.")
+            raise StopRun("승인된 추가 주사위 가격/일일 지출 한도를 벗어났습니다.", "PURCHASE_LIMIT")
         self.reserved += price
 
 
