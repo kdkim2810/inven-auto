@@ -123,17 +123,23 @@ class Bot:
         return parse_counts(self.page.locator("#imarbleBoard .info1").inner_text())
 
     def logs(self, minimum_rows=0):
+        self.report['phase'] = '보상 내역 버튼'
         self.page.locator("#logListObj").click()
         popup = self.page.locator("#poplog")
+        self.report['phase'] = '보상 내역 팝업 표시'
         popup.wait_for(state="visible")
         # The footer is populated with the rows. Never use the initial empty
         # DOM as a zero baseline while the site's request is still loading.
+        self.report['phase'] = '보상 내역 합계 읽기'
         self.wait(lambda: "획득 포인트" in popup.locator(".totalReward").inner_text(), 20)
+        self.report['phase'] = '보상 내역 행 읽기'
         self.wait(lambda: popup.locator("ul.list li").count() >= minimum_rows, 20)
         rows = popup.locator("ul.list li").all_inner_texts()
         if not all(re.search(r"\d{4}-\d{2}-\d{2}", row) for row in rows):
             raise StopRun("보상 내역 형식이 바뀌었습니다.")
+        self.report['phase'] = '보상 내역 닫기'
         popup.locator("button.btn-close-pop").click()
+        self.report['phase'] = '보상 내역 닫힘 확인'
         popup.wait_for(state="hidden")
         return parse_log_rows(rows)
 
@@ -221,6 +227,7 @@ def publish(report):
         lines.append("- 마블 손익: 확인 불가 (0으로 처리하지 않음)")
     if report.get("error"):
         lines.append("- 중단 사유: " + report["error"])
+        lines.append("- 중단 단계: " + report.get('phase', '로그인/출석'))
     text = "\n".join(lines) + "\n"
     print(text)
     if os.getenv("GITHUB_STEP_SUMMARY"):
@@ -248,9 +255,9 @@ def main():
             bot.report["status"] = "check_passed" if args.check_only else "completed"
         except StopRun as exc:
             bot.report.update(status="stopped", error=str(exc))
-        except Exception:
+        except Exception as exc:
             # Playwright exception text can contain entered values/DOM.
-            bot.report.update(status="stopped", error="브라우저 처리 실패. 인증 상태/화면 변경을 확인하세요. 비밀값 보호를 위해 원문 오류는 출력하지 않습니다.")
+            bot.report.update(status="stopped", error="브라우저 처리 실패 (" + type(exc).__name__ + "). 비밀값 보호를 위해 원문 오류는 출력하지 않습니다.")
         finally:
             publish(bot.report)
             context.close()
