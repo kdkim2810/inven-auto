@@ -127,7 +127,7 @@ class Bot:
         self.page.locator("#logListObj").click()
         popup = self.page.locator("#poplog")
         self.report['phase'] = '보상 내역 팝업 표시'
-        popup.wait_for(state="visible")
+        popup.locator(".pop").wait_for(state="visible")
         # The footer is populated with the rows. Never use the initial empty
         # DOM as a zero baseline while the site's request is still loading.
         self.report['phase'] = '보상 내역 합계 읽기'
@@ -140,7 +140,7 @@ class Bot:
         self.report['phase'] = '보상 내역 닫기'
         popup.locator("button.btn-close-pop").click()
         self.report['phase'] = '보상 내역 닫힘 확인'
-        popup.wait_for(state="hidden")
+        popup.locator(".pop").wait_for(state="hidden")
         return parse_log_rows(rows)
 
     def roll(self, paid=False):
@@ -152,14 +152,14 @@ class Bot:
         self.page.locator("#imarbleBoard .rollingDice").click()
         wanted = (before[0], before[1] - 1) if paid else (before[0] - 1, before[1])
         self.wait(lambda: self.counts() == wanted, 40)
-        self.page.locator("#popreward").wait_for(state="visible", timeout=45000)
+        self.page.locator("#popreward .pop").wait_for(state="visible", timeout=45000)
         self.guard()
         if paid and self.budget.reserved - reserved_before != 100:
             raise StopRun("유료 주사위 구매 확인 기록이 일치하지 않습니다.")
         # Observe completed reward popup before another click.
         self.page.locator("#popreward .titleInfo").filter(has_text="보상 지급").wait_for()
         self.page.locator("#popreward .pop-background").click(position={"x": 5, "y": 5})
-        self.page.locator("#popreward").wait_for(state="hidden")
+        self.page.locator("#popreward .pop").wait_for(state="hidden")
         self.pending_purchase = False
         key = "paid_rolls" if paid else "free_rolls"
         self.report[key] += 1
