@@ -3,8 +3,8 @@ run-name: "인벤 출석 · ${{ github.event_name }} · ${{ inputs.mode || 'full
 
 on:
   schedule:
-    # 일회성 UTC 예약 시험: 2026-10-28T05:00:00+00:00 / 완료 후 정규 일정 복원.
-    - cron: '0 5 28 10 *'
+    # 진단용 임시 5분 간격. 첫 schedule 실행 확인 후 즉시 정규 일정 복원.
+    - cron: '*/5 * * * *'
   workflow_dispatch:
     inputs:
       mode:
