@@ -4,15 +4,15 @@ No hidden API endpoints, CAPTCHA solvers, cookie export, or retrying payments.
 Run `python main.py --check-only` first to test login/selectors without rewards.
 """
 import argparse
-import json
 import os
 import re
 import time
 from datetime import datetime
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from core import Budget, StopRun, delta_logs, parse_counts, parse_log_rows, purchase_price
+
+from reporting import base_report, failure, publish
 
 BASE = "https://imart.inven.co.kr"
 LOGIN = "https://member.inven.co.kr/user/scorpio/mlogin"
@@ -28,9 +28,8 @@ class Bot:
         self.pending_purchase = False
         self.dialog_stop = None
         self.alerts = []
-        self.report = {"status": "running", "login": "미확인", "attendance": "미실행",
-                       "marble": "미실행", "free_rolls": 0, "paid_rolls": 0,
-                       "purchase_cost": None, "marble_net": None}
+        self.report = base_report()
+        self.dialog_code = 'PROCESS_STOPPED'
         page.on("dialog", self.dialog)
 
     def dialog(self, dialog):
@@ -44,6 +43,7 @@ class Bot:
                 dialog.accept()
             except StopRun as exc:
                 self.dialog_stop = str(exc)
+                self.dialog_code = exc.code
                 dialog.dismiss()
         elif dialog.type == "alert":
             # Only sanitized known categories are stored, never raw login alerts.
@@ -52,8 +52,16 @@ class Bot:
             elif "주사위를 1개 구입하였습니다" in msg:
                 self.alerts.append("purchase_ok")
             elif msg.strip().startswith("code"):
+                self.dialog_code = "SITE_ERROR"
                 self.dialog_stop = "사이트가 code 오류를 반환했습니다. 중복 결제를 막기 위해 재구매하지 않습니다."
-            elif re.search(r"로그인|비밀번호|인증|보안|부족|실패|오류|차단", msg):
+            elif '부족' in msg:
+                self.dialog_code = 'BALANCE_LOW'
+                self.dialog_stop = '추가 주사위를 구매할 이니가 부족합니다.'
+            elif re.search(r'로그인|비밀번호|인증|보안', msg):
+                self.dialog_code = 'AUTH_REQUIRED'
+                self.dialog_stop = '사이트가 로그인 또는 인증 확인을 요구했습니다.'
+            elif re.search(r"실패|오류|차단", msg):
+                self.dialog_code = 'SITE_ERROR' 
                 self.dialog_stop = "사이트가 로그인/인증/잔액/처리 오류를 표시했습니다. 직접 확인이 필요합니다."
             dialog.dismiss()
         else:
@@ -62,7 +70,7 @@ class Bot:
 
     def guard(self):
         if self.dialog_stop:
-            raise StopRun(self.dialog_stop)
+            raise StopRun(self.dialog_stop, self.dialog_code)
 
     def wait(self, predicate, seconds=45):
         end = time.monotonic() + seconds
@@ -71,48 +79,60 @@ class Bot:
             if predicate():
                 return
             self.page.wait_for_timeout(350)
-        raise StopRun("처리 결과 확인 시간이 초과되었습니다. 같은 작업을 자동 재시도하지 않습니다.")
+        raise StopRun("처리 결과 확인 시간이 초과되었습니다. 같은 작업을 자동 재시도하지 않습니다.", "TIMEOUT")
 
     def goto(self, url):
-        self.page.goto(url, wait_until="domcontentloaded", timeout=45000)
+        try:
+            self.page.goto(url, wait_until="domcontentloaded", timeout=45000)
+        except Exception:
+            raise StopRun('인벤 페이지 연결을 완료하지 못했습니다.', 'NETWORK') from None
         self.guard()
         body = self.page.locator("body").inner_text()
         if re.search(r"verify you are human|checking your browser|access denied|자동화된|비정상적인 접근", body, re.I):
-            raise StopRun("사이트 보안 확인/접근 차단으로 중단했습니다. 우회하지 않습니다.")
+            raise StopRun("사이트 보안 확인/접근 차단 안내로 중단했습니다.", "SITE_BLOCKED")
 
     def account_check(self):
+        self.report["phase"] = "로그인한 계정과 닉네임 확인"
         self.page.locator("#invenAttendCheck").wait_for()
         # Positive account evidence: never trust disappearance of login alone.
         expected = self.page.get_by_text(re.compile(re.escape(self.nickname) + r"\s*님의 포인트"))
         self.wait(lambda: expected.count() == 1 and expected.is_visible(), 20)
 
     def login(self):
+        self.report["phase"] = "GitHub 로그인 정보 설정 확인"
         user = os.getenv("INVEN_ID", "")
         password = os.getenv("INVEN_PASSWORD", "")
         if not user or not password:
-            raise StopRun("GitHub Secrets에 INVEN_ID와 INVEN_PASSWORD를 등록하세요.")
+            raise StopRun("GitHub Secrets에 INVEN_ID와 INVEN_PASSWORD를 등록하세요.", "CONFIG_MISSING")
+        self.report["phase"] = "인벤 로그인 페이지 연결"
         self.goto(LOGIN)
+        self.report["phase"] = "아이디와 비밀번호 입력"
         self.page.locator('input[name="user_id"]').fill(user)
         self.page.locator('input[name="password"]').fill(password)
+        self.report["phase"] = "로그인 요청 및 인증 결과 확인"
         self.page.locator("#loginBtn").click()
         # Do not poll a stuck login or submit credentials again.
         self.wait(lambda: "/mlogin" not in self.page.url and "member.inven.co.kr" not in self.page.url, 25)
+        self.report["phase"] = "출석 페이지 연결"
         self.goto(BASE + "/attendance/")
         self.account_check()
         self.report["login"] = "로그인 성공; 로그인 경험치 지급량은 별도 확인 불가"
 
     def attend(self):
+        self.report["phase"] = "오늘 출석 횟수 읽기"
         count = self.page.locator("#invenAttendCheck .countNum")
         before = int(count.inner_text().strip())
         if self.check_only:
             self.report["attendance"] = "점검 모드: 도장 클릭 안 함"
             return
         alert_start = len(self.alerts)
+        self.report["phase"] = "출석 도장 클릭 및 완료 확인"
         self.page.get_by_role("link", name="출석체크 도장찍기", exact=True).click()
         self.wait(lambda: int(count.inner_text().strip()) == before + 1 or
                   "attendance_already" in self.alerts[alert_start:])
         if int(count.inner_text().strip()) == before + 1:
             self.report["attendance"] = "출석 완료"
+            self.report["phase"] = "새 출석 보상 읽기"
             # Exact reward label from the newly stamped row, no guessed totals.
             self.report["attendance_reward_label"] = self.page.locator(
                 "#invenAttendCheck .countList > li").nth(before).locator(".goodsTitle").inner_text()
@@ -136,7 +156,7 @@ class Bot:
         self.wait(lambda: popup.locator("ul.list li").count() >= minimum_rows, 20)
         rows = popup.locator("ul.list li").all_inner_texts()
         if not all(re.search(r"\d{4}-\d{2}-\d{2}", row) for row in rows):
-            raise StopRun("보상 내역 형식이 바뀌었습니다.")
+            raise StopRun("보상 내역 형식이 바뀌었습니다.", "HISTORY_MISMATCH")
         self.report['phase'] = '보상 내역 닫기'
         popup.locator("button.btn-close-pop").click()
         self.report['phase'] = '보상 내역 닫힘 확인'
@@ -144,20 +164,24 @@ class Bot:
         return parse_log_rows(rows)
 
     def roll(self, paid=False):
+        self.report["phase"] = "추가 주사위 구매 전 잔여 횟수 확인" if paid else "무료 주사위 사용 전 잔여 횟수 확인"
         before = self.counts()
         if paid and (before[0] != 0 or before[1] <= 0):
-            raise StopRun("유료 주사위 실행 전 잔여 횟수가 맞지 않습니다.")
+            raise StopRun("유료 주사위 실행 전 잔여 횟수가 맞지 않습니다.", "PURCHASE_UNCERTAIN")
         self.pending_purchase = paid
         reserved_before = self.budget.reserved
+        self.report["phase"] = "추가 주사위 구매 및 사용 결과 확인" if paid else "무료 주사위 클릭 및 사용 결과 확인"
         self.page.locator("#imarbleBoard .rollingDice").click()
         wanted = (before[0], before[1] - 1) if paid else (before[0] - 1, before[1])
         self.wait(lambda: self.counts() == wanted, 40)
+        self.report["phase"] = "추가 주사위 보상 팝업 표시" if paid else "무료 주사위 보상 팝업 표시"
         self.page.locator("#popreward .pop").wait_for(state="visible", timeout=45000)
         self.guard()
         if paid and self.budget.reserved - reserved_before != 100:
-            raise StopRun("유료 주사위 구매 확인 기록이 일치하지 않습니다.")
+            raise StopRun("유료 주사위 구매 확인 기록이 일치하지 않습니다.", "PURCHASE_UNCERTAIN")
         # Observe completed reward popup before another click.
         self.page.locator("#popreward .titleInfo").filter(has_text="보상 지급").wait_for()
+        self.report["phase"] = "주사위 보상 팝업 닫기"
         self.page.locator("#popreward .pop-background").click(position={"x": 5, "y": 5})
         self.page.locator("#popreward .pop").wait_for(state="hidden")
         self.pending_purchase = False
@@ -172,15 +196,19 @@ class Bot:
         if (230 <= minute < 250) or (now.day == 1 and 230 <= minute < 660):
             self.report["marble"] = "인벤 점검 시간: 건너뜀"
             return
+        self.report["phase"] = "마블 페이지 연결"
         self.goto(BASE + "/imarble/")
         if self.page.get_by_role("button", name="로그인", exact=True).count():
-            raise StopRun("마블 페이지에서 로그인 상태가 확인되지 않습니다.")
+            raise StopRun("마블 페이지에서 로그인 상태가 확인되지 않습니다.", "AUTH_REQUIRED")
+        self.report["phase"] = "마블 잔여 주사위 횟수 읽기"
         self.page.locator("#imarbleBoard .rollingDice").wait_for()
         free, paid = self.counts()
         if self.check_only:
             self.report["marble"] = f"점검 모드: 무료 {free}회·추가 {paid}회 남음; 실행 안 함"
             return
         before = self.logs()
+        primary_error = None
+        primary_phase = None
         try:
             for _ in range(free):
                 self.roll()
@@ -190,6 +218,11 @@ class Bot:
                 for _ in range(paid):
                     self.roll(paid=True)
             self.report["marble"] = "완료"
+        except Exception as exc:
+            primary_error = exc
+            primary_phase = self.report.get('phase')
+            self.report['marble'] = '일부 처리 후 중단; 아래 사용 횟수 확인'
+            raise
         finally:
             # Reconcile partial successes even if a later operation fails.
             # Do not issue any further purchase after an ambiguous response.
@@ -201,69 +234,83 @@ class Bot:
                                   + 2 * self.report["paid_rolls"])
                 reward, purchases, _ = delta_logs(before, after)
                 if purchases * 100 > self.budget.reserved:
-                    raise StopRun("외부 구매 기록이 섞여 이번 실행 손익을 확정할 수 없습니다.")
+                    raise StopRun("외부 구매 기록이 섞여 이번 실행 손익을 확정할 수 없습니다.", "HISTORY_MISMATCH")
                 if self.report["marble"] == "완료" and purchases * 100 != self.budget.confirmed:
-                    raise StopRun("구매 기록과 사용 결과가 일치하지 않습니다.")
+                    raise StopRun("구매 기록과 사용 결과가 일치하지 않습니다.", "PURCHASE_UNCERTAIN")
                 self.report["purchase_cost"] = purchases * 100
                 self.report["marble_net"] = {**reward.as_dict(), "ini": reward.ini - purchases * 100}
                 self.report["marble_gross_ini"] = reward.ini
+            except Exception:
+                if primary_error is None:
+                    raise
+                self.report['settlement_error'] = '추가 오류로 실제 보상·구매비 정산도 완료하지 못했습니다. 인벤 보상 내역을 직접 확인하세요.'
             finally:
+                self.report['purchase_reserved'] = self.budget.reserved
+                if primary_phase:
+                    self.report['phase'] = primary_phase
                 self.dialog_stop = saved_error
 
 
-def publish(report):
-    Path("result.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    lines = ["## 인벤 자동 출석", f"- 상태: {report['status']}",
-             f"- 로그인: {report['login']}", f"- 출석: {report['attendance']}",
-             f"- 마블: {report['marble']}",
-             f"- 이번 실행 주사위: 무료 {report['free_rolls']}회 / 추가 {report['paid_rolls']}회"]
-    if report.get("attendance_reward_label"):
-        lines.append(f"- 출석 도장 보상: {report['attendance_reward_label']} (마블 손익과 별도)")
-    net = report.get("marble_net")
-    if net is not None:
-        lines += [f"- 마블 순보상: 경험치 {net['experience']} · 베니 {net['beni']} · 이니 {net['ini']:+,}",
-                  f"- 이니 계산: 획득 {report['marble_gross_ini']:,} − 구매비 {report['purchase_cost']:,}"]
-    else:
-        lines.append("- 마블 손익: 확인 불가 (0으로 처리하지 않음)")
-    if report.get("error"):
-        lines.append("- 중단 사유: " + report["error"])
-        lines.append("- 중단 단계: " + report.get('phase', '로그인/출석'))
-    text = "\n".join(lines) + "\n"
-    print(text)
-    if os.getenv("GITHUB_STEP_SUMMARY"):
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
-            f.write(text)
+def record_error(report, exc):
+    code = getattr(exc, 'code', None)
+    phase = report.get('phase', '')
+    if code in (None, 'TIMEOUT'):
+        if phase == '로그인 요청 및 인증 결과 확인':
+            code = 'AUTH_FAILED'
+        elif phase == '로그인한 계정과 닉네임 확인':
+            code = 'ACCOUNT_CHECK'
+        elif phase == '실행용 브라우저 시작':
+            code = 'BROWSER_SETUP'
+        elif code is None:
+            code = 'TIMEOUT' if type(exc).__name__ == 'TimeoutError' else 'UI_CHANGED'
+    # All StopRun messages are curated local strings; no raw browser exceptions.
+    failure(report, code, str(exc) if isinstance(exc, StopRun) else None,
+            type(exc).__name__)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--check-only", action="store_true")
-    parser.add_argument("--free-only", action="store_true")
+    parser.add_argument('--check-only', action='store_true')
+    parser.add_argument('--free-only', action='store_true')
     args = parser.parse_args()
-    from playwright.sync_api import sync_playwright
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        context = browser.new_context(locale="ko-KR", timezone_id="Asia/Seoul")
-        page = context.new_page()
-        page.set_default_timeout(20000)
-        bot = Bot(page, os.getenv("INVEN_NICKNAME", "활강"), args.check_only, not args.free_only)
-        try:
-            bot.login()
-            bot.attend()
-            bot.marble()
-            bot.guard()
-            bot.report["status"] = "check_passed" if args.check_only else "completed"
-        except StopRun as exc:
-            bot.report.update(status="stopped", error=str(exc))
-        except Exception as exc:
-            # Playwright exception text can contain entered values/DOM.
-            bot.report.update(status="stopped", error="브라우저 처리 실패 (" + type(exc).__name__ + "). 비밀값 보호를 위해 원문 오류는 출력하지 않습니다.")
-        finally:
-            publish(bot.report)
-            context.close()
-            browser.close()
-        return 0 if bot.report["status"] in ("completed", "check_passed") else 1
+    report = base_report()
+    browser = context = bot = None
+    try:
+        report['phase'] = '실행용 브라우저 시작'
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            try:
+                browser = p.chromium.launch(headless=True)
+                context = browser.new_context(locale='ko-KR', timezone_id='Asia/Seoul')
+                page = context.new_page()
+                page.set_default_timeout(20000)
+                bot = Bot(page, os.getenv('INVEN_NICKNAME', '활강'), args.check_only, not args.free_only)
+                report = bot.report
+                bot.login()
+                bot.attend()
+                bot.marble()
+                bot.guard()
+                report['status'] = 'check_passed' if args.check_only else 'completed'
+                report['phase'] = '전체 처리 및 손익 확인 완료'
+            except Exception as exc:
+                record_error(report, exc)
+            finally:
+                if bot:
+                    report['purchase_reserved'] = bot.budget.reserved
+                for resource in (context, browser):
+                    if resource:
+                        try:
+                            resource.close()
+                        except Exception:
+                            # A browser-close failure cannot overwrite an earlier
+                            # purchase or login error or discard a successful result.
+                            report['cleanup_warning'] = '브라우저 종료 확인 실패; 보상 결과는 위 내용 기준'
+    except Exception as exc:
+        if report.get('failure') is None:
+            record_error(report, exc)
+    publish(report)
+    return 0 if report['status'] in ('completed', 'check_passed') else 1
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     raise SystemExit(main())
