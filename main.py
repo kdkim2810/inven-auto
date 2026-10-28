@@ -111,12 +111,31 @@ class Bot:
         self.page.locator('input[name="password"]').fill(password)
         self.report["phase"] = "로그인 요청 및 인증 결과 확인"
         self.page.locator("#loginBtn").click()
-        # Do not poll a stuck login or submit credentials again.
-        self.wait(lambda: "/mlogin" not in self.page.url and "member.inven.co.kr" not in self.page.url, 25)
+        # A successful first login may stay on member.inven.co.kr to display
+        # daily login rewards. URL departure alone is not authentication proof.
+        transition_timeout = False
+        try:
+            self.wait(lambda: "/mlogin" not in self.page.url, 25)
+        except StopRun as exc:
+            if exc.code != 'TIMEOUT':
+                raise
+            transition_timeout = True
+        self.guard()
+        login_form_remained = self.page.locator('#loginBtn').is_visible()
+        self.report['login_transition'] = (
+            '로그인 화면 전환 시간 초과' if transition_timeout else
+            '회원 페이지에 머묾' if 'member.inven.co.kr' in self.page.url else
+            '다른 페이지로 이동')
         self.report["phase"] = "출석 페이지 연결"
+        # Read-only verification; never submit credentials a second time.
         self.goto(BASE + "/attendance/")
-        self.account_check()
-        self.report["login"] = "로그인 성공; 로그인 경험치 지급량은 별도 확인 불가"
+        try:
+            self.account_check()
+        except StopRun as exc:
+            if exc.code == 'TIMEOUT' and login_form_remained:
+                raise StopRun('로그인 제출 후에도 로그인 입력 화면이 남았고, 출석 페이지에서 본인 계정도 확인되지 않았습니다.', 'AUTH_FAILED') from None
+            raise
+        self.report["login"] = "로그인 성공; 본인 닉네임 확인 완료; " + self.report['login_transition']
 
     def attend(self):
         self.report["phase"] = "오늘 출석 횟수 읽기"
