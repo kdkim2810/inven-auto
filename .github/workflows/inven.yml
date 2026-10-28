@@ -1,12 +1,13 @@
 name: Inven daily check-in
-run-name: '인벤 출석 · ${{ github.event_name }} · ${{ inputs.mode || "full" }}'
+run-name: "인벤 출석 · ${{ github.event_name }} · ${{ inputs.mode || 'full' }}"
 
 on:
   schedule:
-    # UTC 23:00 = 다음 날 한국 오전 08:00.
-    - cron: '0 23 * * *'
-    # 매월 1일 08시는 마블 점검 중이므로 11:17에 남은 마블만 보완.
-    - cron: '17 2 1 * *'
+    # 한국 날짜 기준: 1일은 공식 점검 종료(11:00) + 30분.
+    - cron: '0 8 2-31 * *'
+      timezone: Asia/Seoul
+    - cron: '30 11 1 * *'
+      timezone: Asia/Seoul
   workflow_dispatch:
     inputs:
       mode:
