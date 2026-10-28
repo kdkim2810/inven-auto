@@ -3,10 +3,8 @@ run-name: "인벤 출석 · ${{ github.event_name }} · ${{ inputs.mode || 'full
 
 on:
   schedule:
-    # 한국 날짜 기준: 1일은 공식 점검 종료(11:00) + 30분.
-    - cron: '0 8 2-31 * *'
-      timezone: Asia/Seoul
-    - cron: '30 11 1 * *'
+    # 일회성 예약 시험: 2026-10-28T13:50:00+09:00 / 확인 후 정규 일정으로 복원.
+    - cron: '50 13 28 10 *'
       timezone: Asia/Seoul
   workflow_dispatch:
     inputs:
@@ -86,6 +84,7 @@ jobs:
           NOTIFY_OWNER: ${{ github.repository_owner }}
         shell: bash
         run: |
+          printf '\n알림 수신 대상: @%s\n' "$NOTIFY_OWNER" >> failure-report.md
           gh issue create --title "$(cat failure-title.txt)" --body-file failure-report.md --assignee "$NOTIFY_OWNER"
       - name: Save sanitized result
         if: always()
