@@ -6,6 +6,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 GUIDES = {
+    'NOTES_READ': ('출석 보상 쪽지의 읽음 처리를 완료하지 못했습니다.', '쪽지함 화면 변경, 로그인 상태 또는 목록·읽음 확인 지연일 수 있습니다. 출석과 마블 결과는 아래 완료 내역을 따로 확인하세요.', ['인벤 쪽지함에서 오늘 관리자가 보낸 [인벤 출석체크] 보상 쪽지가 읽음 상태인지 확인하세요.', '이미 받은 보상을 다시 받거나 주사위를 다시 구매할 필요는 없습니다.', '반복되면 실행 링크와 중단 단계를 보내 쪽지함 처리 수정을 요청하세요.']),
     'CONFIG_MISSING': ('인벤 로그인 정보가 등록되지 않았습니다.', 'GitHub에 저장된 아이디 또는 비밀번호가 비어 있을 수 있습니다.', ['저장소 Settings → Secrets and variables → Actions를 여세요.', 'INVEN_ID와 INVEN_PASSWORD를 직접 등록하거나 수정하세요. 채팅이나 이슈에는 적지 마세요.', 'Actions에서 mode=check로 로그인만 점검하세요.']),
     'AUTH_FAILED': ('로그인을 완료하지 못했습니다.', '비밀번호 변경, 추가 인증 또는 인벤의 일시적인 로그인 오류일 수 있습니다. 비밀번호 오류로 단정하지 않습니다.', ['직접 인벤에 로그인해 아이디·비밀번호와 추가 인증 여부를 확인하세요.', '비밀번호를 바꿨다면 GitHub의 INVEN_PASSWORD를 직접 갱신하세요.', '로그인이 정상인 것을 확인한 뒤 Actions에서 mode=check를 실행하세요.']),
     'ACCOUNT_CHECK': ('로그인한 계정 확인에 실패했습니다.', '닉네임 변경 또는 출석 화면 변경일 수 있습니다.', ['인벤에서 본인 닉네임을 확인하세요.', '닉네임이 바뀌었다면 GitHub Variables의 INVEN_NICKNAME을 갱신하세요.', '닉네임이 맞으면 이 보고서 링크를 보내 프로그램 수정을 요청하세요.']),
@@ -56,6 +57,7 @@ def render(report):
               '- 로그인: ' + report.get('login', '시작 전'),
               '- 출석: ' + report.get('attendance', '시작 전'),
               '- 마블: ' + report.get('marble', '시작 전'),
+              '- 출석 쪽지: ' + report.get('notes', '시작 전'),
               f"- 결과 확인 완료한 주사위: 무료 {report.get('free_rolls',0)}회 / 추가 {report.get('paid_rolls',0)}회"]
     if report.get('attendance_reward_label'):
         lines.append('- 출석 보상: ' + report['attendance_reward_label'] + ' (마블과 별도)')
@@ -86,7 +88,7 @@ def base_report():
             'started_at': datetime.now(ZoneInfo('Asia/Seoul')).isoformat(timespec='seconds'),
             'trigger': {'schedule':'예약 실행', 'workflow_dispatch':'수동 실행'}.get(os.getenv('GITHUB_EVENT_NAME'), '로컬 실행'),
             'run_url': f'https://github.com/{repo}/actions/runs/{run}' if repo and run else None,
-            'login':'시작 전', 'attendance':'시작 전', 'marble':'시작 전',
+            'login':'시작 전', 'attendance':'시작 전', 'marble':'시작 전', 'notes':'시작 전', 'notes_read':0,
             'free_rolls':0, 'paid_rolls':0, 'purchase_cost':None, 'marble_net':None,
             'purchase_reserved':0}
 
