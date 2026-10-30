@@ -66,8 +66,16 @@ def render(report):
         lines += [f"- 마블 순보상: 경험치 {net['experience']} · 베니 {net['beni']} · 이니 {net['ini']:+,}",
                   f"- 이니 계산: 획득 {report['marble_gross_ini']:,} − 구매비 {report['purchase_cost']:,}"]
     else:
-        lines += ['- 마블 순보상·실제 구매비: 확인 불가 (0으로 간주하지 않음)',
-                  f"- 구매 확인창 승인 금액: {report.get('purchase_reserved',0)}이니 (실제 차감 확정액과 다를 수 있음)"]
+        lines += ['- 마블 순보상: 확인 불가 (0으로 간주하지 않음)']
+        if report.get('purchase_cost') is not None:
+            lines.append(f"- 기록으로 확인된 실제 구매비: {report['purchase_cost']:,}이니")
+        else:
+            lines += ['- 실제 구매비: 확인 불가 (0으로 간주하지 않음)',
+                      f"- 구매 확인창 승인 금액: {report.get('purchase_reserved',0)}이니 (실제 차감 확정액과 다를 수 있음)"]
+    day = report.get('marble_day_net')
+    if day is not None:
+        lines += [f"- 오늘 하루 마블 누적 (이전 실행 포함): 경험치 {day['experience']} · 베니 {day['beni']} · 순이니 {day['ini']:+,}",
+                  f"- 오늘 누적 이니 계산: 획득 {report['marble_day_gross_ini']:,} − 구매비 {report['marble_day_purchase_cost']:,}"]
     if report.get('settlement_error'):
         lines.append('- 별도 정산 오류: ' + report['settlement_error'])
     if f:

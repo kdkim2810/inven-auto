@@ -81,6 +81,9 @@ def delta_logs(before, after):
             total.xp += r.xp
             total.ini += r.ini
             total.beni += r.beni
+        elif re.search(r"\[주사위 사용:\s*[1-6]\]\s*0\s+획득\s*$", row):
+            # The site's empty square is rendered as "0 획득", without a unit.
+            pass
         elif "획득" in row:
-            raise StopRun("새 보상 종류를 해석하지 못했습니다.")
+            raise StopRun("새 보상 종류를 해석하지 못했습니다.", "HISTORY_MISMATCH")
     return total, purchases, new

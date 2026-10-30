@@ -237,6 +237,7 @@ class Bot:
         popup.locator("button.btn-close-pop").click()
         self.report['phase'] = '보상 내역 닫힘 확인'
         popup.locator(".pop").wait_for(state="hidden")
+        self.report['phase'] = '보상 내역 형식 확인'
         return parse_log_rows(rows)
 
     def roll(self, paid=False):
@@ -266,6 +267,16 @@ class Bot:
         if paid:
             self.budget.confirmed += 100
 
+    def record_day_totals(self, rows, today):
+        # A separate daily reconciliation can recover a prior failed report;
+        # it is never confused with this invocation's zero-delta result.
+        today_rows = {row for row in rows if today in row}
+        self.report['marble_history_today'] = sorted(today_rows)
+        reward, purchases, _ = delta_logs(set(), today_rows)
+        self.report['marble_day_net'] = {**reward.as_dict(), 'ini': reward.ini - purchases * 100}
+        self.report['marble_day_gross_ini'] = reward.ini
+        self.report['marble_day_purchase_cost'] = purchases * 100
+
     def marble(self):
         now = datetime.now(ZoneInfo("Asia/Seoul"))
         minute = now.hour * 60 + now.minute
@@ -282,8 +293,7 @@ class Bot:
         if self.check_only:
             # Read-only, dated reward records for diagnosing settlement failures.
             # Do not collect account details or any private messages.
-            self.report['marble_history_today'] = sorted(
-                row for row in self.logs() if now.strftime('%Y-%m-%d') in row)
+            self.record_day_totals(self.logs(), now.strftime('%Y-%m-%d'))
             self.report["marble"] = f"점검 모드: 무료 {free}회·추가 {paid}회 남음; 실행 안 함"
             return
         before = self.logs()
@@ -312,14 +322,22 @@ class Bot:
             try:
                 after = self.logs(minimum_rows=len(before) + self.report["free_rolls"]
                                   + 2 * self.report["paid_rolls"])
-                reward, purchases, _ = delta_logs(before, after)
+                self.report['marble_history_today'] = sorted(
+                    row for row in after if now.strftime('%Y-%m-%d') in row)
+                self.report['phase'] = '마블 구매 기록 대조'
+                if not before.issubset(after):
+                    raise StopRun('기존 보상 기록이 사라져 정산할 수 없습니다.', 'HISTORY_MISMATCH')
+                purchases = sum('주사위 구매' in row for row in after - before)
                 if purchases * 100 > self.budget.reserved:
                     raise StopRun("외부 구매 기록이 섞여 이번 실행 손익을 확정할 수 없습니다.", "HISTORY_MISMATCH")
                 if self.report["marble"] == "완료" and purchases * 100 != self.budget.confirmed:
                     raise StopRun("구매 기록과 사용 결과가 일치하지 않습니다.", "PURCHASE_UNCERTAIN")
                 self.report["purchase_cost"] = purchases * 100
+                self.report['phase'] = '마블 보상 기록 합산'
+                reward, _, _ = delta_logs(before, after)
                 self.report["marble_net"] = {**reward.as_dict(), "ini": reward.ini - purchases * 100}
                 self.report["marble_gross_ini"] = reward.ini
+                self.record_day_totals(after, now.strftime('%Y-%m-%d'))
             except Exception:
                 if primary_error is None:
                     raise
@@ -329,6 +347,24 @@ class Bot:
                 if primary_phase:
                     self.report['phase'] = primary_phase
                 self.dialog_stop = saved_error
+
+    def complete_daily_tasks(self):
+        try:
+            self.marble()
+        except StopRun as exc:
+            # A reward-history parsing error does not prevent reading an
+            # already-issued attendance note. Preserve the original error.
+            if exc.code != 'HISTORY_MISMATCH':
+                raise
+            original_phase = self.report.get('phase')
+            try:
+                self.read_attendance_notes()
+            except Exception:
+                self.report['notes'] = '출석 쪽지 읽음 확인도 실패; 쪽지함을 확인하세요.'
+            finally:
+                self.report['phase'] = original_phase
+            raise
+        self.read_attendance_notes()
 
 
 def record_error(report, exc):
@@ -370,8 +406,7 @@ def main():
                 report = bot.report
                 bot.login()
                 bot.attend()
-                bot.marble()
-                bot.read_attendance_notes()
+                bot.complete_daily_tasks()
                 bot.guard()
                 report['status'] = 'check_passed' if args.check_only else 'completed'
                 report['phase'] = '전체 처리 및 손익 확인 완료'
