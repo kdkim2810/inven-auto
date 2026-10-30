@@ -3,7 +3,7 @@ from unittest.mock import patch
 from datetime import datetime
 from reporting import GUIDES, base_report, failure, fallback, render
 from main import record_error, Bot
-from core import StopRun
+from core import StopRun, delta_logs
 
 
 class ReportingTests(unittest.TestCase):
@@ -71,6 +71,63 @@ class ReportingTests(unittest.TestCase):
                 b.marble()
         self.assertEqual(b.report['phase'], '무료 주사위 클릭 및 사용 결과 확인')
         self.assertIn('정산', b.report['settlement_error'])
+
+    def test_settlement_error_does_not_skip_attendance_notes(self):
+        class Page:
+            def on(self, *args): pass
+        bot = Bot(Page(), 'fixture')
+        def settlement_error():
+            bot.report['phase'] = '마블 보상 기록 합산'
+            raise StopRun('해석하지 못한 보상', 'HISTORY_MISMATCH')
+        bot.marble = settlement_error
+        def notes():
+            bot.report['phase'] = '출석 보상 쪽지 읽음 확인'
+            bot.report['notes'] = '1통 읽음 확인 완료'
+        bot.read_attendance_notes = notes
+        with self.assertRaises(StopRun) as caught:
+            bot.complete_daily_tasks()
+        self.assertEqual(caught.exception.code, 'HISTORY_MISMATCH')
+        self.assertEqual(bot.report['phase'], '마블 보상 기록 합산')
+        self.assertEqual(bot.report['notes'], '1통 읽음 확인 완료')
+        def notes_fail(): raise ValueError('PRIVATE_NOTE')
+        bot.read_attendance_notes = notes_fail
+        with self.assertRaisesRegex(StopRun, '해석하지 못한 보상'):
+            bot.complete_daily_tasks()
+        self.assertEqual(bot.report['phase'], '마블 보상 기록 합산')
+        self.assertNotIn('PRIVATE_NOTE', render(bot.report))
+
+    def test_known_purchase_cost_survives_unknown_reward(self):
+        report = failure(base_report() | {'purchase_cost':200, 'purchase_reserved':200}, 'HISTORY_MISMATCH')
+        text = render(report)
+        self.assertIn('실제 구매비: 200이니', text)
+        self.assertIn('마블 순보상: 확인 불가', text)
+        self.assertNotIn('이니 +0', text)
+
+    def test_real_empty_square_and_daily_cost_reconciliation(self):
+        rows = {
+            '* [2026-10-31 08:01:31] [주사위 사용: 5] 50경험치 획득',
+            '* [2026-10-31 08:01:34] [주사위 사용: 2] 5베니 획득',
+            '* [2026-10-31 08:01:37] [5회 완주] 1베니 획득',
+            '* [2026-10-31 08:01:37] [주사위 사용: 1] 0 획득',
+            '* [2026-10-31 08:01:39] [주사위 사용: 2] 2베니 획득',
+            '* [2026-10-31 08:01:41] [주사위 사용: 3] 150이니 획득',
+            '* [2026-10-31 08:01:44] [주사위 사용: 6] 150이니 획득',
+            '* [2026-10-31 08:01:48] [주사위 구매]',
+            '* [2026-10-31 08:01:48] [주사위 사용: 4] 150이니 획득',
+            '* [2026-10-31 08:01:51] [주사위 구매]',
+            '* [2026-10-31 08:01:51] [주사위 사용: 1] 3베니 획득',
+        }
+        reward, purchases, _ = delta_logs(set(), rows)
+        self.assertEqual((reward.xp, reward.beni, reward.ini, purchases), (50, 11, 450, 2))
+        self.assertEqual(reward.ini - purchases * 100, 250)
+        repeated, count, _ = delta_logs(rows, rows)
+        self.assertEqual((repeated.xp, repeated.ini, repeated.beni, count), (0, 0, 0, 0))
+
+    def test_unknown_rewards_are_not_silently_treated_as_zero(self):
+        for body in ('[주사위 사용: 1] 1 획득', '[주사위 사용: 1] 3제니 획득', '[알 수 없는 보상] 0 획득'):
+            with self.subTest(body=body), self.assertRaises(StopRun) as caught:
+                delta_logs(set(), {'[2026-10-31 08:00:00] ' + body})
+            self.assertEqual(caught.exception.code, 'HISTORY_MISMATCH')
 
 
 if __name__ == '__main__':
