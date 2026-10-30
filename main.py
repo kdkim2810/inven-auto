@@ -18,6 +18,18 @@ BASE = "https://imart.inven.co.kr"
 LOGIN = "https://member.inven.co.kr/user/scorpio/mlogin"
 
 
+def attendance_note_id(title, sender, date, href, today):
+    """Allow only today's official attendance notifications, never other notes."""
+    if sender.strip() != '관리자':
+        return None
+    if not re.fullmatch(r'\[인벤 출석체크\] (?:이니|베니|경험치) 포인트를 획득하셨습니다\.', title.strip()):
+        return None
+    if not re.fullmatch(re.escape(today) + r' \d{2}:\d{2}:\d{2}', date.strip()):
+        return None
+    match = re.fullmatch(r'javascript:viewNote\((\d+)\);', href or '')
+    return match[1] if match else None
+
+
 class Bot:
     def __init__(self, page, nickname, check_only=False, paid=True):
         self.page = page
@@ -158,6 +170,51 @@ class Bot:
         else:
             self.report["attendance"] = "오늘 이미 출석 완료"
 
+    def read_attendance_notes(self):
+        self.report['phase'] = '출석 보상 쪽지함 연결'
+        self.goto('https://www.inven.co.kr/member/note/')
+        heading = self.page.locator('#noteMain h1')
+        heading.wait_for(state='visible')
+        if not heading.inner_text().startswith(self.nickname + '님의 받은 편지함'):
+            raise StopRun('쪽지함에서 본인 계정을 확인하지 못했습니다.', 'NOTES_READ')
+        self.report['phase'] = '출석 보상 쪽지 목록 확인'
+        # Normal UI selection: today's new notification is among latest 50.
+        self.page.locator('select').nth(0).select_option(label='50')
+        heading.wait_for(state='visible')
+        list_url = self.page.url
+        self.page.get_by_role('table').wait_for(state='visible')
+        today = datetime.now(ZoneInfo('Asia/Seoul')).strftime('%m-%d')
+        targets = []
+        for row in self.page.get_by_role('table').locator('tr.unread').all():
+            link = row.locator('td.title a')
+            if link.count() != 1:
+                continue
+            note_id = attendance_note_id(link.inner_text(), row.locator('td.nickname').inner_text(),
+                                         row.locator('td.date').inner_text(), link.get_attribute('href'), today)
+            if note_id:
+                targets.append(note_id)
+        if self.check_only:
+            self.report['notes'] = f'점검 모드: 오늘 출석 쪽지 {len(targets)}통 안읽음; 읽음 처리 안 함'
+            return
+        self.report['notes_read'] = 0
+        for note_id in targets:
+            self.report['phase'] = '출석 보상 쪽지 열기'
+            row = self.page.get_by_role('table').locator('tr.unread').filter(
+                has=self.page.locator('a[href="javascript:viewNote(' + note_id + ');"]'))
+            row.locator('td.title a').click()
+            self.page.locator('#aNoteList').wait_for(state='visible')
+            # Return through the site UI, then verify persisted per-row read state.
+            self.report['phase'] = '출석 보상 쪽지 읽음 확인'
+            self.page.locator('#aNoteList').click()
+            self.goto(list_url)
+            read_row = self.page.get_by_role('table').locator('tr.read').filter(
+                has=self.page.locator('a[href="javascript:viewNote(' + note_id + ');"]'))
+            read_row.wait_for(state='visible')
+            self.report['notes_read'] += 1
+            self.report['notes'] = f"오늘 출석 보상 쪽지 {self.report['notes_read']}통 읽음 확인 완료"
+        if not targets:
+            self.report['notes'] = '오늘 출석 보상 쪽지는 이미 읽었거나 새 안읽은 쪽지 없음'
+
     def counts(self):
         return parse_counts(self.page.locator("#imarbleBoard .info1").inner_text())
 
@@ -278,6 +335,8 @@ def record_error(report, exc):
             code = 'AUTH_FAILED'
         elif phase == '로그인한 계정과 닉네임 확인':
             code = 'ACCOUNT_CHECK'
+        elif phase.startswith('출석 보상 쪽지'):
+            code = 'NOTES_READ'
         elif phase == '실행용 브라우저 시작':
             code = 'BROWSER_SETUP'
         elif code is None:
@@ -308,6 +367,7 @@ def main():
                 bot.login()
                 bot.attend()
                 bot.marble()
+                bot.read_attendance_notes()
                 bot.guard()
                 report['status'] = 'check_passed' if args.check_only else 'completed'
                 report['phase'] = '전체 처리 및 손익 확인 완료'
