@@ -280,6 +280,10 @@ class Bot:
         self.page.locator("#imarbleBoard .rollingDice").wait_for()
         free, paid = self.counts()
         if self.check_only:
+            # Read-only, dated reward records for diagnosing settlement failures.
+            # Do not collect account details or any private messages.
+            self.report['marble_history_today'] = sorted(
+                row for row in self.logs() if now.strftime('%Y-%m-%d') in row)
             self.report["marble"] = f"점검 모드: 무료 {free}회·추가 {paid}회 남음; 실행 안 함"
             return
         before = self.logs()
