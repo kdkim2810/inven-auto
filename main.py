@@ -251,8 +251,15 @@ class Bot:
         if not heading.inner_text().startswith(self.nickname + '님의 받은 편지함'):
             raise StopRun('쪽지함에서 본인 계정을 확인하지 못했습니다.', 'NOTES_READ')
         self.report['phase'] = '출석 보상 쪽지 목록 주소 확인'
-        option = self.page.locator('select').nth(0).locator('option').filter(has_text=re.compile(r'^50$'))
-        list_url = note_list_url(option.get_attribute('value'), self.page.url)
+        list_urls = set()
+        for option in self.page.locator('select option').filter(has_text=re.compile(r'^\s*50\s*$')).all():
+            try:
+                list_urls.add(note_list_url(option.get_attribute('value'), self.page.url))
+            except StopRun:
+                continue
+        if len(list_urls) != 1:
+            raise StopRun('쪽지함의 50개 목록 주소를 하나로 확인하지 못했습니다.', 'NOTES_READ')
+        list_url = list_urls.pop()
         self.report['phase'] = '출석 보상 쪽지 목록 연결'
         self.goto(list_url)
         self.report['phase'] = '출석 보상 쪽지 목록 계정 확인'
@@ -444,8 +451,11 @@ class Bot:
                 self.dialog_stop = None
             try:
                 self.read_attendance_notes()
-            except Exception:
-                self.report['notes'] = '출석 쪽지 읽음 확인도 실패; 쪽지함을 확인하세요.'
+            except Exception as notes_exc:
+                notes_phase = self.report.get('phase', '출석 보상 쪽지 확인')
+                notes_reason = str(notes_exc) if isinstance(notes_exc, StopRun) else ('화면 항목 대기 시간 초과' if type(notes_exc).__name__ == 'TimeoutError' else '쪽지 화면 처리 오류')
+                self.report['notes_error'] = {'phase': notes_phase, 'reason': notes_reason}
+                self.report['notes'] = notes_phase + '에서 중단: ' + notes_reason
             finally:
                 self.report['phase'] = original_phase
                 self.dialog_stop = original_dialog_stop
