@@ -18,6 +18,24 @@ BASE = "https://imart.inven.co.kr"
 LOGIN = "https://member.inven.co.kr/user/scorpio/mlogin"
 
 
+def navigation_error_kind(exc):
+    """Return curated diagnostics; never publish raw URLs or exception text."""
+    if type(exc).__name__ == 'TimeoutError':
+        return '페이지 로딩 시간 초과', True
+    message = str(exc)
+    for token, reason in (
+        ('ERR_TIMED_OUT', '서버 응답 시간 초과'),
+        ('ERR_CONNECTION_RESET', '연결이 도중에 끊김'),
+        ('ERR_CONNECTION_CLOSED', '서버가 연결을 종료함'),
+        ('ERR_NAME_NOT_RESOLVED', '사이트 주소 확인 실패'),
+        ('ERR_NETWORK_CHANGED', '실행 서버의 네트워크 변경'),
+        ('ERR_CONNECTION_REFUSED', '사이트 연결 거절'),
+    ):
+        if token in message:
+            return reason, True
+    return '분류되지 않은 페이지 연결 오류', False
+
+
 def attendance_note_id(title, sender, date, href, today):
     """Allow only today's official attendance notifications, never other notes."""
     if sender.strip() != '관리자':
@@ -94,14 +112,34 @@ class Bot:
         raise StopRun("처리 결과 확인 시간이 초과되었습니다. 같은 작업을 자동 재시도하지 않습니다.", "TIMEOUT")
 
     def goto(self, url):
-        try:
-            self.page.goto(url, wait_until="domcontentloaded", timeout=45000)
-        except Exception:
-            raise StopRun('인벤 페이지 연결을 완료하지 못했습니다.', 'NETWORK') from None
-        self.guard()
-        body = self.page.locator("body").inner_text()
-        if re.search(r"verify you are human|checking your browser|access denied|자동화된|비정상적인 접근", body, re.I):
-            raise StopRun("사이트 보안 확인/접근 차단 안내로 중단했습니다.", "SITE_BLOCKED")
+        # Only read-only GET navigation is retried. Reward buttons, purchases
+        # and credential submission never enter this retry path.
+        for attempt in range(1, 3):
+            try:
+                response = self.page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            except Exception as exc:
+                reason, retryable = navigation_error_kind(exc)
+            else:
+                self.guard()
+                status = response.status if response is not None else None
+                if status is not None and status >= 500:
+                    reason, retryable = '인벤 서버 오류(HTTP 5xx)', True
+                else:
+                    body = self.page.locator("body").inner_text()
+                    if re.search(r"verify you are human|checking your browser|access denied|자동화된|비정상적인 접근", body, re.I):
+                        raise StopRun("사이트 보안 확인/접근 차단 안내로 중단했습니다.", "SITE_BLOCKED")
+                    if status is not None and status >= 400:
+                        raise StopRun('사이트가 페이지 요청을 거절했습니다. 반복 조회하지 않습니다.', 'NETWORK')
+                    if attempt > 1:
+                        self.report.setdefault('connection_recoveries', 0)
+                        self.report['connection_recoveries'] += 1
+                    return
+            self.report['network_diagnostic'] = {'phase':self.report.get('phase'), 'reason':reason, 'attempts':attempt}
+            if attempt == 1 and retryable:
+                self.guard()
+                self.page.wait_for_timeout(1500)
+                continue
+            raise StopRun(f'페이지 연결 실패: {reason}. 페이지 조회 {attempt}회 후 중단했습니다. 보상 버튼과 구매는 재시도하지 않았습니다.', 'NETWORK') from None
 
     def account_check(self):
         self.report["phase"] = "로그인한 계정과 닉네임 확인"
@@ -123,6 +161,7 @@ class Bot:
         self.page.locator('input[name="password"]').fill(password)
         self.report["phase"] = "로그인 요청 및 인증 결과 확인"
         self.page.locator("#loginBtn").click()
+        self.report['login_request_submitted'] = True
         # A successful first login may stay on member.inven.co.kr to display
         # daily login rewards. URL departure alone is not authentication proof.
         transition_timeout = False
@@ -368,6 +407,8 @@ class Bot:
 
 
 def record_error(report, exc):
+    if report.get('login_request_submitted') and report.get('login') == '시작 전':
+        report['login'] = '로그인 요청 제출 완료; 본인 계정 확인 전'
     code = getattr(exc, 'code', None)
     phase = report.get('phase', '')
     if code in (None, 'TIMEOUT'):
