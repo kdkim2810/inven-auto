@@ -215,20 +215,36 @@ class ReportingTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(StopRun):
                 note_list_url(value, origin)
 
-    def test_first_day_still_visits_marble_when_not_maintenance(self):
+    def test_monthly_marble_maintenance_boundaries_and_other_days(self):
         class Page:
             def on(self, *args): pass
-        bot = Bot(Page(), 'fixture')
-        visits = []
-        def visit(url):
-            visits.append(url)
-            raise StopRun('fixture reached page', 'SITE_ERROR')
-        bot.goto = visit
-        with patch('main.datetime') as clock:
-            clock.now.return_value = datetime(2026,11,1,8,0)
-            with self.assertRaisesRegex(StopRun, 'fixture reached page'):
-                bot.marble()
-        self.assertEqual(visits, ['https://imart.inven.co.kr/imarble/'])
+        for day, hour, minute, blocked in (
+            (1, 3, 49, False), (1, 3, 50, True), (1, 8, 0, True),
+            (1, 10, 59, True), (1, 11, 0, False), (1, 20, 0, False),
+            (2, 3, 50, False), (2, 8, 0, False),
+        ):
+            with self.subTest(day=day, hour=hour, minute=minute):
+                bot = Bot(Page(), 'fixture')
+                def visit(url): raise StopRun('fixture reached page', 'SITE_ERROR')
+                bot.goto = MagicMock(side_effect=visit)
+                with patch('main.datetime') as clock:
+                    clock.now.return_value = datetime(2026,11,day,hour,minute)
+                    with self.assertRaises(StopRun) as caught:
+                        bot.marble()
+                self.assertEqual(caught.exception.code, 'SITE_MAINTENANCE' if blocked else 'SITE_ERROR')
+                if blocked:
+                    bot.goto.assert_not_called()
+                    self.assertEqual(bot.report['purchase_cost'], 0)
+                    self.assertEqual(bot.report['free_rolls'], 0)
+                    self.assertEqual(bot.report['paid_rolls'], 0)
+                    self.assertIn('매월 1일 03:50~11:00', str(caught.exception))
+                    bot.marble = lambda: (_ for _ in ()).throw(caught.exception)
+                    bot.read_attendance_notes = MagicMock()
+                    with self.assertRaises(StopRun): bot.complete_daily_tasks()
+                    bot.read_attendance_notes.assert_called_once()
+                else:
+                    bot.goto.assert_called_once_with('https://imart.inven.co.kr/imarble/')
+
 
     def test_maintenance_dialog_preserves_failure_but_allows_inbox(self):
         class Page:
