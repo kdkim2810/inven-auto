@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 from datetime import datetime
 from reporting import GUIDES, base_report, failure, fallback, render
 from main import record_error, Bot
@@ -253,6 +253,48 @@ class ReportingTests(unittest.TestCase):
         self.assertEqual(bot.report['notes'], 'fixture inbox reached')
         record_error(bot.report, caught.exception)
         self.assertIn('인벤 점검 중', render(bot.report))
+
+    def test_note_open_timeout_requires_persisted_read_state(self):
+        for verified in (True, False):
+            page = MagicMock()
+            page.url = 'https://www.inven.co.kr/member/note/'
+            heading = MagicMock()
+            heading.inner_text.return_value = 'fixture님의 받은 편지함입니다.'
+            option = MagicMock()
+            option.get_attribute.return_value = '/member/note/index.php?folder=inbox&scale=50'
+            options = MagicMock()
+            options.filter.return_value.all.return_value = [option]
+            link = MagicMock()
+            link.inner_text.return_value = '[인벤 출석체크] 이니 포인트를 획득하셨습니다.'
+            link.count.return_value = 1
+            link.get_attribute.return_value = 'javascript:viewNote(123);'
+            link.click.side_effect = TimeoutError('PRIVATE_NAVIGATION')
+            row = MagicMock()
+            row.get_attribute.return_value = 'unread'
+            sender, date = MagicMock(), MagicMock()
+            sender.inner_text.return_value = '관리자'
+            date.inner_text.return_value = '11-01 08:01:00'
+            row.locator.side_effect = lambda q: {'td.title a':link, 'td.nickname':sender, 'td.date':date}[q]
+            rows, persisted, table = MagicMock(), MagicMock(), MagicMock()
+            rows.all.return_value = [row]
+            table.locator.side_effect = lambda q: rows if q=='tr.read, tr.unread' else persisted
+            if not verified:
+                persisted.filter.return_value.wait_for.side_effect = TimeoutError('PRIVATE_STATE')
+            page.get_by_role.return_value = table
+            page.locator.side_effect = lambda q: heading if q=='#noteMain h1' else options if q=='select option' else link
+            bot = Bot(page, 'fixture')
+            bot.goto = MagicMock()
+            with patch('main.datetime') as clock:
+                clock.now.return_value = datetime(2026,11,1,8,0)
+                if verified:
+                    bot.read_attendance_notes()
+                    self.assertEqual(bot.report['notes_read'], 1)
+                else:
+                    with self.assertRaises(TimeoutError): bot.read_attendance_notes()
+                    self.assertEqual(bot.report['notes_read'], 0)
+            self.assertEqual(link.click.call_count, 1)
+            self.assertNotIn('PRIVATE', str(bot.report))
+            self.assertNotIn('#aNoteList', [c.args[0] for c in page.locator.call_args_list])
 
 
 if __name__ == '__main__':
