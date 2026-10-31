@@ -271,25 +271,36 @@ class Bot:
         self.report['phase'] = '출석 보상 쪽지 대상 확인'
         today = datetime.now(ZoneInfo('Asia/Seoul')).strftime('%m-%d')
         targets = []
-        for row in self.page.get_by_role('table').locator('tr.unread').all():
+        already_read = 0
+        for row in self.page.get_by_role('table').locator('tr.read, tr.unread').all():
             link = row.locator('td.title a')
             if link.count() != 1:
                 continue
             note_id = attendance_note_id(link.inner_text(), row.locator('td.nickname').inner_text(),
                                          row.locator('td.date').inner_text(), link.get_attribute('href'), today)
             if note_id:
-                targets.append(note_id)
+                if 'unread' in (row.get_attribute('class') or '').split():
+                    targets.append(note_id)
+                else:
+                    already_read += 1
+        self.report['notes_already_read'] = already_read
         if self.check_only:
             self.report['notes'] = f'점검 모드: 오늘 출석 쪽지 {len(targets)}통 안읽음; 읽음 처리 안 함'
             return
         self.report['notes_read'] = 0
         for note_id in targets:
             self.report['phase'] = '출석 보상 쪽지 열기'
-            row = self.page.get_by_role('table').locator('tr.unread').filter(
-                has=self.page.locator('a[href="javascript:viewNote(' + note_id + ');"]'))
-            row.locator('td.title a').click()
-            self.page.locator('#aNoteList').wait_for(state='visible')
-            # Return through the site UI, then verify persisted per-row read state.
+            link = self.page.locator('td.title a[href="javascript:viewNote(' + note_id + ');"]')
+            try:
+                link.click(timeout=15000)
+            except Exception as exc:
+                # A navigation timeout can follow a successfully submitted read.
+                # Never click twice: verify persisted row state instead.
+                if type(exc).__name__ != 'TimeoutError':
+                    raise
+                self.report['note_open_navigation_timeout'] = True
+            # The list's persisted read state is the completion evidence; a
+            # detail page's optional back-to-list control is not required.
             self.report['phase'] = '출석 보상 쪽지 읽음 확인'
             self.goto(list_url)
             read_row = self.page.get_by_role('table').locator('tr.read').filter(
@@ -298,7 +309,7 @@ class Bot:
             self.report['notes_read'] += 1
             self.report['notes'] = f"오늘 출석 보상 쪽지 {self.report['notes_read']}통 읽음 확인 완료"
         if not targets:
-            self.report['notes'] = '오늘 출석 보상 쪽지는 이미 읽었거나 새 안읽은 쪽지 없음'
+            self.report['notes'] = f'오늘 출석 보상 쪽지 {already_read}통 이미 읽음; 새 안읽은 보상 쪽지 없음'
 
     def counts(self):
         return parse_counts(self.page.locator("#imarbleBoard .info1").inner_text())
