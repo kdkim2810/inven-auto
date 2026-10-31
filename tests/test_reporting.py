@@ -129,6 +129,77 @@ class ReportingTests(unittest.TestCase):
                 delta_logs(set(), {'[2026-10-31 08:00:00] ' + body})
             self.assertEqual(caught.exception.code, 'HISTORY_MISMATCH')
 
+    def test_get_navigation_retries_once_without_repeating_side_effects(self):
+        class Body:
+            def inner_text(self): return '출석 체크'
+        class Page:
+            def __init__(self, failures):
+                self.failures = failures
+                self.calls = []
+            def on(self, *args): pass
+            def wait_for_timeout(self, ms): pass
+            def locator(self, selector):
+                self.assert_body = selector
+                return Body()
+            def goto(self, url, **kwargs):
+                self.calls.append(url)
+                if len(self.calls) <= self.failures:
+                    raise TimeoutError('PASSWORD=PRIVATE_VALUE?token=SECRET')
+                return None
+        page = Page(1)
+        bot = Bot(page, 'fixture')
+        bot.goto('https://imart.inven.co.kr/attendance/')
+        self.assertEqual(len(page.calls), 2)
+        self.assertEqual(bot.report['connection_recoveries'], 1)
+        self.assertEqual(bot.report['network_diagnostic']['reason'], '페이지 로딩 시간 초과')
+        self.assertNotIn('PRIVATE_VALUE', str(bot.report))
+        class HttpPage(Page):
+            def goto(self, url, **kwargs):
+                self.calls.append(url)
+                class Response:
+                    status = 500 if len(self.calls) == 1 else 200
+                return Response()
+        server = HttpPage(0)
+        bot = Bot(server, 'fixture')
+        bot.goto('https://imart.inven.co.kr/attendance/')
+        self.assertEqual(len(server.calls), 2)
+        self.assertEqual(bot.report['connection_recoveries'], 1)
+        page = Page(3)
+        bot = Bot(page, 'fixture')
+        with self.assertRaises(StopRun) as caught:
+            bot.goto('https://imart.inven.co.kr/attendance/')
+        self.assertEqual(len(page.calls), 2)
+        self.assertEqual(caught.exception.code, 'NETWORK')
+        self.assertIn('2회', str(caught.exception))
+        self.assertNotIn('PRIVATE_VALUE', str(caught.exception))
+
+    def test_security_or_unknown_connection_errors_are_not_retried(self):
+        class Page:
+            def __init__(self, body=None):
+                self.calls = 0
+                self.body = body
+            def on(self, *args): pass
+            def goto(self, *args, **kwargs):
+                self.calls += 1
+                if self.body is None: raise ValueError('PRIVATE')
+                return None
+            def locator(self, selector): return self
+            def inner_text(self): return self.body
+        for body, code in [(None, 'NETWORK'), ('Verify you are human', 'SITE_BLOCKED')]:
+            page = Page(body)
+            bot = Bot(page, 'fixture')
+            with self.assertRaises(StopRun) as caught:
+                bot.goto('https://imart.inven.co.kr/attendance/')
+            self.assertEqual(caught.exception.code, code)
+            self.assertEqual(page.calls, 1)
+
+    def test_connection_error_categories_do_not_expose_raw_exceptions(self):
+        from main import navigation_error_kind
+        for token in ['ERR_TIMED_OUT', 'ERR_CONNECTION_RESET', 'ERR_CONNECTION_CLOSED', 'ERR_NAME_NOT_RESOLVED', 'ERR_NETWORK_CHANGED', 'ERR_CONNECTION_REFUSED']:
+            reason, retryable = navigation_error_kind(RuntimeError('PRIVATE ' + token))
+            self.assertTrue(retryable)
+            self.assertNotIn('PRIVATE', reason)
+
 
 if __name__ == '__main__':
     unittest.main()
