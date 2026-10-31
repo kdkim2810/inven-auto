@@ -66,6 +66,14 @@ def attendance_note_id(title, sender, date, href, today):
     return match[1] if match else None
 
 
+class ProgressReport(dict):
+    """Emit only curated phase labels so long runner delays are diagnosable."""
+    def __setitem__(self, key, value):
+        super().__setitem__(key, value)
+        if key == 'phase':
+            print('[진행 단계] ' + value, flush=True)
+
+
 class Bot:
     def __init__(self, page, nickname, check_only=False, paid=True):
         self.page = page
@@ -76,7 +84,7 @@ class Bot:
         self.pending_purchase = False
         self.dialog_stop = None
         self.alerts = []
-        self.report = base_report()
+        self.report = ProgressReport(base_report())
         self.dialog_code = 'PROCESS_STOPPED'
         page.on("dialog", self.dialog)
 
