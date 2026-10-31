@@ -9,6 +9,7 @@ import re
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
+from urllib.parse import urljoin, urlsplit
 
 from core import Budget, StopRun, delta_logs, parse_counts, parse_log_rows, purchase_price
 
@@ -34,6 +35,23 @@ def navigation_error_kind(exc):
         if token in message:
             return reason, True
     return '분류되지 않은 페이지 연결 오류', False
+
+
+def note_list_url(value, current_url):
+    if not value:
+        raise StopRun('쪽지 목록 주소가 비어 있습니다.', 'NOTES_READ')
+    target = urljoin(current_url, value)
+    parts = urlsplit(target)
+    if parts.scheme != 'https' or parts.netloc != 'www.inven.co.kr' or parts.path not in ('/member/note/', '/member/note/index.php'):
+        raise StopRun('쪽지 목록 주소 형식이 달라 중단했습니다.', 'NOTES_READ')
+    return target
+
+
+def maintenance_notice(body):
+    # Require an active outage statement on a short notice page, not an old
+    # maintenance announcement linked from an otherwise working game page.
+    return len(body) < 2500 and bool(re.search(
+        r'(?:현재|서비스|시스템|서버)[^\n.]{0,40}점검[^\n.]{0,15}(?:중|진행)|점검을?\s*진행\s*중', body))
 
 
 def attendance_note_id(title, sender, date, href, today):
@@ -122,6 +140,10 @@ class Bot:
             else:
                 self.guard()
                 status = response.status if response is not None else None
+                body = self.page.locator("body").inner_text()
+                if maintenance_notice(body):
+                    self.report['maintenance_reason'] = '인벤 점검 중: 사이트의 현재 점검 안내 확인'
+                    raise StopRun(self.report['maintenance_reason'], 'SITE_MAINTENANCE')
                 if status is not None and status >= 500:
                     reason, retryable = '인벤 서버 오류(HTTP 5xx)', True
                 else:
@@ -216,12 +238,18 @@ class Bot:
         heading.wait_for(state='visible')
         if not heading.inner_text().startswith(self.nickname + '님의 받은 편지함'):
             raise StopRun('쪽지함에서 본인 계정을 확인하지 못했습니다.', 'NOTES_READ')
-        self.report['phase'] = '출석 보상 쪽지 목록 확인'
-        # Normal UI selection: today's new notification is among latest 50.
-        self.page.locator('select').nth(0).select_option(label='50')
+        self.report['phase'] = '출석 보상 쪽지 목록 주소 확인'
+        option = self.page.locator('select').nth(0).locator('option').filter(has_text=re.compile(r'^50$'))
+        list_url = note_list_url(option.get_attribute('value'), self.page.url)
+        self.report['phase'] = '출석 보상 쪽지 목록 연결'
+        self.goto(list_url)
+        self.report['phase'] = '출석 보상 쪽지 목록 계정 확인'
         heading.wait_for(state='visible')
-        list_url = self.page.url
+        if not heading.inner_text().startswith(self.nickname + '님의 받은 편지함'):
+            raise StopRun('쪽지 목록에서 본인 계정을 확인하지 못했습니다.', 'NOTES_READ')
+        self.report['phase'] = '출석 보상 쪽지 목록 표 확인'
         self.page.get_by_role('table').wait_for(state='visible')
+        self.report['phase'] = '출석 보상 쪽지 대상 확인'
         today = datetime.now(ZoneInfo('Asia/Seoul')).strftime('%m-%d')
         targets = []
         for row in self.page.get_by_role('table').locator('tr.unread').all():
@@ -244,7 +272,6 @@ class Bot:
             self.page.locator('#aNoteList').wait_for(state='visible')
             # Return through the site UI, then verify persisted per-row read state.
             self.report['phase'] = '출석 보상 쪽지 읽음 확인'
-            self.page.locator('#aNoteList').click()
             self.goto(list_url)
             read_row = self.page.get_by_role('table').locator('tr.read').filter(
                 has=self.page.locator('a[href="javascript:viewNote(' + note_id + ');"]'))
@@ -318,10 +345,6 @@ class Bot:
 
     def marble(self):
         now = datetime.now(ZoneInfo("Asia/Seoul"))
-        minute = now.hour * 60 + now.minute
-        if (230 <= minute < 250) or (now.day == 1 and 230 <= minute < 660):
-            self.report["marble"] = "인벤 점검 시간: 건너뜀"
-            return
         self.report["phase"] = "마블 페이지 연결"
         self.goto(BASE + "/imarble/")
         if self.page.get_by_role("button", name="로그인", exact=True).count():
@@ -393,8 +416,10 @@ class Bot:
         except StopRun as exc:
             # A reward-history parsing error does not prevent reading an
             # already-issued attendance note. Preserve the original error.
-            if exc.code != 'HISTORY_MISMATCH':
+            if exc.code not in ('HISTORY_MISMATCH', 'SITE_MAINTENANCE'):
                 raise
+            if exc.code == 'SITE_MAINTENANCE':
+                self.report['marble'] = '인벤 점검 중: 이번 실행 건너뜀; 다음 예약에서 재확인'
             original_phase = self.report.get('phase')
             try:
                 self.read_attendance_notes()
