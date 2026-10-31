@@ -381,6 +381,16 @@ class Bot:
 
     def marble(self):
         now = datetime.now(ZoneInfo("Asia/Seoul"))
+        self.report['phase'] = '마블 정기 정보 갱신 시간 확인'
+        # Published restriction applies only to marble, in Korean local time.
+        # 03:50 is inclusive; play may resume at 11:00 on the first day.
+        if now.day == 1 and 230 <= now.hour * 60 + now.minute < 660:
+            reason = '인벤 점검 중: 매월 1일 03:50~11:00 마블 정보 갱신으로 이용 불가(한국시간)'
+            self.report['maintenance_reason'] = reason
+            self.report['purchase_cost'] = 0
+            self.report['marble_gross_ini'] = 0
+            self.report['marble_net'] = {'experience': 0, 'ini': 0, 'beni': 0}
+            raise StopRun(reason, 'SITE_MAINTENANCE')
         self.report["phase"] = "마블 페이지 연결"
         self.goto(BASE + "/imarble/")
         if self.page.get_by_role("button", name="로그인", exact=True).count():
