@@ -230,6 +230,30 @@ class ReportingTests(unittest.TestCase):
                 bot.marble()
         self.assertEqual(visits, ['https://imart.inven.co.kr/imarble/'])
 
+    def test_maintenance_dialog_preserves_failure_but_allows_inbox(self):
+        class Page:
+            def on(self, *args): pass
+        class Dialog:
+            type = 'alert'
+            message = '현재 서비스 점검 중입니다.'
+            def dismiss(self): self.dismissed = True
+        bot = Bot(Page(), 'fixture')
+        dialog = Dialog()
+        bot.dialog(dialog)
+        self.assertTrue(dialog.dismissed)
+        self.assertEqual(bot.dialog_code, 'SITE_MAINTENANCE')
+        bot.marble = bot.guard
+        def inbox():
+            bot.guard()
+            bot.report['notes'] = 'fixture inbox reached'
+        bot.read_attendance_notes = inbox
+        with self.assertRaises(StopRun) as caught:
+            bot.complete_daily_tasks()
+        self.assertEqual(caught.exception.code, 'SITE_MAINTENANCE')
+        self.assertEqual(bot.report['notes'], 'fixture inbox reached')
+        record_error(bot.report, caught.exception)
+        self.assertIn('인벤 점검 중', render(bot.report))
+
 
 if __name__ == '__main__':
     unittest.main()
