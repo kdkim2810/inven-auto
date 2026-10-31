@@ -200,6 +200,36 @@ class ReportingTests(unittest.TestCase):
             self.assertTrue(retryable)
             self.assertNotIn('PRIVATE', reason)
 
+    def test_actual_maintenance_not_calendar_or_old_notice(self):
+        from main import maintenance_notice
+        self.assertTrue(maintenance_notice('현재 시스템 점검 중입니다. 잠시 후 이용해 주세요.'))
+        self.assertTrue(maintenance_notice('서비스 점검을 진행 중입니다.'))
+        self.assertFalse(maintenance_notice('인벤 마블\n공지: 11월 1일 점검 안내\n주사위 굴리기'))
+        self.assertFalse(maintenance_notice('서비스 정상 이용 가능합니다.'))
+
+    def test_note_list_navigation_stays_on_inven_inbox(self):
+        from main import note_list_url
+        origin = 'https://www.inven.co.kr/member/note/'
+        self.assertEqual(note_list_url('/member/note/index.php?folder=inbox&scale=50', origin), origin+'index.php?folder=inbox&scale=50')
+        for value in ('https://example.com/member/note/', '//evil.com/member/note/', '/member/login/', 'javascript:alert(1)', None):
+            with self.subTest(value=value), self.assertRaises(StopRun):
+                note_list_url(value, origin)
+
+    def test_first_day_still_visits_marble_when_not_maintenance(self):
+        class Page:
+            def on(self, *args): pass
+        bot = Bot(Page(), 'fixture')
+        visits = []
+        def visit(url):
+            visits.append(url)
+            raise StopRun('fixture reached page', 'SITE_ERROR')
+        bot.goto = visit
+        with patch('main.datetime') as clock:
+            clock.now.return_value = datetime(2026,11,1,8,0)
+            with self.assertRaisesRegex(StopRun, 'fixture reached page'):
+                bot.marble()
+        self.assertEqual(visits, ['https://imart.inven.co.kr/imarble/'])
+
 
 if __name__ == '__main__':
     unittest.main()
