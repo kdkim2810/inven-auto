@@ -95,7 +95,11 @@ class Bot:
                 dialog.dismiss()
         elif dialog.type == "alert":
             # Only sanitized known categories are stored, never raw login alerts.
-            if re.search(r"이미.*출석|출석.*이미|오늘.*출석.*완료", msg):
+            if re.search(r'점검[^\n]{0,60}(?:중|시간|진행)|(?:현재|서비스)[^\n]{0,30}점검', msg):
+                self.dialog_code = 'SITE_MAINTENANCE'
+                self.dialog_stop = '인벤 점검 중: 사이트의 점검 안내 팝업 확인'
+                self.report['maintenance_reason'] = self.dialog_stop
+            elif re.search(r"이미.*출석|출석.*이미|오늘.*출석.*완료", msg):
                 self.alerts.append("attendance_already")
             elif "주사위를 1개 구입하였습니다" in msg:
                 self.alerts.append("purchase_ok")
@@ -316,7 +320,13 @@ class Bot:
         self.report["phase"] = "추가 주사위 구매 및 사용 결과 확인" if paid else "무료 주사위 클릭 및 사용 결과 확인"
         self.page.locator("#imarbleBoard .rollingDice").click()
         wanted = (before[0], before[1] - 1) if paid else (before[0] - 1, before[1])
-        self.wait(lambda: self.counts() == wanted, 40)
+        self.report['roll_counts_before'] = list(before)
+        self.report['roll_counts_expected'] = list(wanted)
+        def result_confirmed():
+            current = self.counts()
+            self.report['roll_counts_last_seen'] = list(current)
+            return current == wanted
+        self.wait(result_confirmed, 40)
         self.report["phase"] = "추가 주사위 보상 팝업 표시" if paid else "무료 주사위 보상 팝업 표시"
         self.page.locator("#popreward .pop").wait_for(state="visible", timeout=45000)
         self.guard()
@@ -421,12 +431,16 @@ class Bot:
             if exc.code == 'SITE_MAINTENANCE':
                 self.report['marble'] = '인벤 점검 중: 이번 실행 건너뜀; 다음 예약에서 재확인'
             original_phase = self.report.get('phase')
+            original_dialog_stop = self.dialog_stop
+            if exc.code == 'SITE_MAINTENANCE':
+                self.dialog_stop = None
             try:
                 self.read_attendance_notes()
             except Exception:
                 self.report['notes'] = '출석 쪽지 읽음 확인도 실패; 쪽지함을 확인하세요.'
             finally:
                 self.report['phase'] = original_phase
+                self.dialog_stop = original_dialog_stop
             raise
         self.read_attendance_notes()
 
