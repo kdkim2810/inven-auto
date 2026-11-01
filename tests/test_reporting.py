@@ -312,6 +312,66 @@ class ReportingTests(unittest.TestCase):
             self.assertNotIn('PRIVATE', str(bot.report))
             self.assertNotIn('#aNoteList', [c.args[0] for c in page.locator.call_args_list])
 
+    def test_notification_titles_distinguish_success_failure_and_maintenance(self):
+        from reporting import notification_title
+        success = base_report() | {'status': 'completed', 'marble_gross_ini': 750, 'purchase_cost': 200}
+        self.assertTrue(notification_title(success).startswith('[성공]'))
+        self.assertIn('순이니 +550', notification_title(success))
+        failed = failure(base_report() | {'phase': '출석 보상 쪽지 열기'}, 'NOTES_READ')
+        self.assertTrue(notification_title(failed).startswith('[실패]'))
+        self.assertIn('출석 보상 쪽지 열기', notification_title(failed))
+        maintenance = failure(base_report(), 'SITE_MAINTENANCE')
+        self.assertTrue(notification_title(maintenance).startswith('[점검으로 건너뜀]'))
+        self.assertIn('인벤 점검 중', notification_title(maintenance))
+        self.assertFalse(notification_title(base_report()).startswith('[성공]'))
+
+    def test_success_report_calculates_cost_and_keeps_attendance_separate(self):
+        report = base_report() | {'status': 'completed', 'attendance_reward_label': '100 경험치',
+            'marble_net': {'experience': 50, 'beni': 8, 'ini': 9999},
+            'marble_gross_ini': 750, 'purchase_cost': 200, 'notes_read': 1}
+        body = render(report)
+        self.assertIn('획득 750 − 구매비 200 = **순이니 +550**', body)
+        self.assertNotIn('9,999', body)
+        self.assertIn('100 경험치 (마블과 별도)', body)
+        self.assertIn('| 새로 읽음 확인 | 1통 |', body)
+
+    def test_evening_zero_delta_report_explains_duplicate_prevention(self):
+        report = base_report() | {'status': 'completed', 'attendance': '오늘 이미 출석 완료',
+            'notes': '오늘 보상 쪽지 1통 이미 읽음', 'marble_gross_ini': 0, 'purchase_cost': 0,
+            'marble_net': {'experience': 0, 'beni': 0, 'ini': 0},
+            'marble_day_net': {'experience': 50, 'beni': 8, 'ini': 550},
+            'marble_day_gross_ini': 750, 'marble_day_purchase_cost': 200}
+        body = render(report)
+        self.assertIn('중복 방지 정상', body)
+        self.assertIn('획득 0 − 구매비 0 = **순이니 +0**', body)
+        self.assertIn('아래 누적은 이번 실행 보상에 더하지 않습니다.', body)
+        self.assertIn('오늘 누적 이니 계산: 획득 750 − 구매비 200', body)
+
+    def test_external_dispatch_is_not_reported_as_definitely_manual(self):
+        with patch.dict('os.environ', {'GITHUB_EVENT_NAME': 'workflow_dispatch'}):
+            self.assertIn('외부 예약 호출 또는 직접 실행', base_report()['trigger'])
+
+    def test_notification_simulations_publish_labeled_files_without_inven(self):
+        import json, os, subprocess, sys, tempfile
+        from pathlib import Path
+        script = Path(__file__).resolve().parents[1] / 'reporting.py'
+        for flag, label in [('--simulate-success', '[테스트/성공]'), ('--simulate-failure', '[테스트/실패]')]:
+            with tempfile.TemporaryDirectory() as folder:
+                env = os.environ.copy()
+                env.pop('GITHUB_STEP_SUMMARY', None)
+                env.pop('INVEN_ID', None)
+                env.pop('INVEN_PASSWORD', None)
+                completed = subprocess.run([sys.executable, str(script), flag], cwd=folder, env=env,
+                                           capture_output=True, text=True, timeout=10)
+                self.assertEqual(completed.returncode, 0)
+                title = Path(folder, 'notification-title.txt').read_text()
+                body = Path(folder, 'notification-report.md').read_text()
+                result = json.loads(Path(folder, 'result.json').read_text())
+                self.assertTrue(title.startswith(label))
+                self.assertTrue(result['is_simulation'])
+                self.assertIn('인벤에 접속하거나 보상·구매·쪽지 처리를 하지 않았습니다.', body)
+                self.assertEqual(body, Path(folder, 'failure-report.md').read_text())
+
 
 if __name__ == '__main__':
     unittest.main()
