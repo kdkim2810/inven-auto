@@ -5,11 +5,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'check: 로그인 점검 / free: 무료만 / full: 추가 포함 / notify_test: 오류 메일 모의 시험'
+        description: 'check: 로그인 점검 / free: 무료만 / full: 추가 포함 / notify_test: 실패 알림 시험 / notify_success_test: 성공 알림 시험'
         required: true
         default: check
         type: choice
-        options: [check, free, full, notify_test]
+        options: [check, free, full, notify_test, notify_success_test]
 
 permissions:
   contents: read
@@ -34,6 +34,7 @@ jobs:
           python-version: '3.12'
           cache: pip
       - name: Install
+        if: ${{ !startsWith(inputs.mode, 'notify_') }}
         id: install
         run: |
           python -m pip install -r requirements.txt
@@ -54,10 +55,11 @@ jobs:
             free) python main.py --free-only ;;
             full) python main.py ;;
             notify_test) python reporting.py --simulate-failure; exit 1 ;;
+            notify_success_test) python reporting.py --simulate-success ;;
             *) exit 2 ;;
           esac
-      - name: Prepare failure report
-        if: failure()
+      - name: Prepare result report
+        if: ${{ always() && !cancelled() }}
         env:
           OUTCOME_INSTALL: ${{ steps.install.outcome }}
           OUTCOME_CHECKS: ${{ steps.checks.outcome }}
@@ -67,20 +69,20 @@ jobs:
           if test -f reporting.py; then
             python3 reporting.py --fallback
           fi
-          if ! test -s failure-report.md; then
-            printf '%s\n' '# 인벤 자동 출석 실행 준비 실패' '' '인벤 작업에 들어가기 전 소스 내려받기 또는 Python 준비 단계에서 실패했습니다.' '' '해결: 아래 실행 링크에서 빨간색 단계를 확인하고 링크를 보내 수정을 요청하세요. 인벤 비밀번호는 바꾸지 마세요.' '' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > failure-report.md
-            printf '%s\n' '[인벤 자동 출석 오류] 실행 준비 실패' > failure-title.txt
+          if ! test -s notification-report.md; then
+            printf '%s\n' '# 실패 | 인벤 실행 결과 확인 필요' '' '결과 보고서를 만들지 못해 출석·보상·구매의 완료 여부를 확정할 수 없습니다.' '' '해결: 아래 실행 상세에서 실패한 단계를 확인하세요. 보상·구매 내역 확인 전에는 재구매하지 마세요.' '' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > notification-report.md
+            printf '%s\n' '[실패] 인벤 출석·마블 | 결과 보고서 생성 실패' > notification-title.txt
           fi
-      - name: Notify failure by assigned issue
-        if: failure()
+      - name: Notify result by assigned issue
+        if: ${{ always() && !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           NOTIFY_OWNER: ${{ github.repository_owner }}
         shell: bash
         run: |
-          printf '\n알림 수신 대상: @%s\n' "$NOTIFY_OWNER" >> failure-report.md
-          gh issue create --title "$(cat failure-title.txt)" --body-file failure-report.md --assignee "$NOTIFY_OWNER"
+          printf '\n알림 수신 대상: @%s\n' "$NOTIFY_OWNER" >> notification-report.md
+          gh issue create --title "$(cat notification-title.txt)" --body-file notification-report.md --assignee "$NOTIFY_OWNER"
       - name: Save sanitized result
         if: always()
         uses: actions/upload-artifact@v4
@@ -88,6 +90,7 @@ jobs:
           name: inven-result-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             result.json
-            failure-report.md
+            notification-report.md
+            notification-title.txt
           if-no-files-found: ignore
           retention-days: 7
