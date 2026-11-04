@@ -13,7 +13,7 @@ class ReportingTests(unittest.TestCase):
                 r = failure(base_report() | {'phase':'보상 내역 합계 읽기'}, code)
                 text = render(r)
                 self.assertIn('보상 내역 합계 읽기', text)
-                self.assertIn('어떻게 해결하나요?', text)
+                self.assertIn('확인할 사항', text)
                 self.assertIn('1. ', text)
                 self.assertIn(code, text)
 
@@ -333,7 +333,7 @@ class ReportingTests(unittest.TestCase):
         self.assertIn('획득 750 − 구매비 200 = **순이니 +550**', body)
         self.assertNotIn('9,999', body)
         self.assertIn('100 경험치 (마블과 별도)', body)
-        self.assertIn('| 새로 읽음 확인 | 1통 |', body)
+        self.assertIn('새로 읽음: 1통', body)
 
     def test_evening_zero_delta_report_explains_duplicate_prevention(self):
         report = base_report() | {'status': 'completed', 'attendance': '오늘 이미 출석 완료',
@@ -344,7 +344,7 @@ class ReportingTests(unittest.TestCase):
         body = render(report)
         self.assertIn('중복 방지 정상', body)
         self.assertIn('획득 0 − 구매비 0 = **순이니 +0**', body)
-        self.assertIn('아래 누적은 이번 실행 보상에 더하지 않습니다.', body)
+        self.assertIn('이전 실행을 포함한 오늘의 합계입니다.', body)
         self.assertIn('오늘 누적 이니 계산: 획득 750 − 구매비 200', body)
 
     def test_external_dispatch_is_not_reported_as_definitely_manual(self):
