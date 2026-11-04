@@ -74,6 +74,9 @@ def delta_logs(before, after):
     total = Reward()
     purchases = 0
     for row in new:
+        if any(label not in ('경험치', '이니', '베니')
+               for label in re.findall(r'[\d,]+\s*([가-힣]+)\s*획득', row)):
+            raise StopRun("새 보상 종류를 해석하지 못했습니다.", "HISTORY_MISMATCH")
         if "주사위 구매" in row:
             purchases += 1
         if re.search(r"[\d,]+\s*(?:경험치|이니|베니)\s*획득", row):
