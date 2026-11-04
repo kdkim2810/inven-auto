@@ -73,7 +73,7 @@ def notification_title(report):
 def render(report):
     f = report.get('failure')
     label = notification_label(report)
-    lines = ['# ' + label + ' | 인벤 출석·마블', '']
+    lines = ['### ' + label + ' | 인벤 출석·마블', '']
     if report.get('is_simulation'):
         lines += ['**알림 양식 테스트입니다. 아래 횟수·보상은 예시이며 인벤에 접속하거나 보상·구매·쪽지 처리를 하지 않았습니다.**', '']
     if f:
@@ -91,23 +91,23 @@ def render(report):
     lines += ['', '- 실행 시각(한국): ' + report.get('started_at', '확인 불가'),
               '- 실행 방식: ' + report.get('trigger', '확인 불가')]
     if f:
-        lines += ['', '## 어디에서 멈췄나요?',
+        lines += ['', '#### 중단 단계',
                   '**' + report.get('phase', '실행 준비') + '** — ' + f['title'],
                   '', '확인된 상황: ' + f['observed'], '',
-                  '가능한 원인: ' + f['cause'], '', '## 어떻게 해결하나요?']
+                  '가능한 원인: ' + f['cause'], '', '#### 확인할 사항']
         lines += [str(i) + '. ' + a for i, a in enumerate(f['actions'], 1)]
     def cell(value):
         return str(value).replace('|', r'\|').replace('\n', ' ')
-    lines += ['', '## 처리 결과', '', '| 항목 | 이번 실행 결과 |', '|---|---|',
-              '| 로그인 | ' + cell(report.get('login', '시작 전')) + ' |',
-              '| 출석 | ' + cell(report.get('attendance', '시작 전')) + ' |',
-              '| 마블 | ' + cell(report.get('marble', '시작 전')) + ' |',
-              '| 출석 보상 쪽지 | ' + cell(report.get('notes', '시작 전')) + ' |',
-              f"| 새로 읽음 확인 | {report.get('notes_read', 0)}통 |", '',
-              f"- 결과 확인 완료한 주사위: 무료 {report.get('free_rolls',0)}회 / 추가 {report.get('paid_rolls',0)}회", '',
-              '## 출석 보상 — 마블과 별도', '',
+    lines += ['', '#### 처리 결과', '',
+              '- 로그인: ' + cell(report.get('login', '시작 전')),
+              '- 출석: ' + cell(report.get('attendance', '시작 전')),
+              '- 마블: ' + cell(report.get('marble', '시작 전')),
+              '- 보상 쪽지: ' + cell(report.get('notes', '시작 전')),
+              f"- 새로 읽음: {report.get('notes_read', 0)}통", '',
+              f"- 사용한 주사위: 무료 {report.get('free_rolls',0)}회 / 추가 {report.get('paid_rolls',0)}회", '',
+              '#### 출석 보상', '',
               '- 출석 보상: ' + report.get('attendance_reward_label', '이번 실행에서 별도 보상 수치 확인 없음') + ' (마블과 별도)', '',
-              '## 이번 실행 마블 보상', '']
+              '#### 이번 실행 마블 보상', '']
     net = report.get('marble_net')
     gross, cost = report.get('marble_gross_ini'), report.get('purchase_cost')
     if net is not None and gross is not None and cost is not None:
@@ -124,9 +124,9 @@ def render(report):
     day = report.get('marble_day_net')
     if day is not None:
         day_gross, day_cost = report['marble_day_gross_ini'], report['marble_day_purchase_cost']
-        lines += ['', '## 오늘 하루 마블 누적 — 이전 실행 포함', '',
-                  '아래 누적은 이번 실행 보상에 더하지 않습니다.',
-                  f"- 오늘 하루 마블 누적 (이전 실행 포함): 경험치 {day['experience']} · 베니 {day['beni']} · 순이니 {day_gross - day_cost:+,}",
+        lines += ['', '#### 오늘 마블 누적', '',
+                  '이전 실행을 포함한 오늘의 합계입니다.',
+                  f"- 오늘 합계: 경험치 {day['experience']} · 베니 {day['beni']} · 순이니 {day_gross - day_cost:+,}",
                   f'- 오늘 누적 이니 계산: 획득 {day_gross:,} − 구매비 {day_cost:,} = **순이니 {day_gross - day_cost:+,}**']
     if report.get('settlement_error'):
         lines.append('- 별도 정산 오류: ' + report['settlement_error'])
