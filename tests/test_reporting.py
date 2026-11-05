@@ -100,7 +100,7 @@ class ReportingTests(unittest.TestCase):
         report = failure(base_report() | {'purchase_cost':200, 'purchase_reserved':200}, 'HISTORY_MISMATCH')
         text = render(report)
         self.assertIn('실제 구매비: 200이니', text)
-        self.assertIn('마블 순보상: 확인 불가', text)
+        self.assertIn('| 마블 순보상 | 확인 불가', text)
         self.assertNotIn('이니 +0', text)
 
     def test_real_empty_square_and_daily_cost_reconciliation(self):
@@ -333,7 +333,7 @@ class ReportingTests(unittest.TestCase):
         self.assertIn('획득 750 − 구매비 200 = **순이니 +550**', body)
         self.assertNotIn('9,999', body)
         self.assertIn('100 경험치 (마블과 별도)', body)
-        self.assertIn('새로 읽음: 1통', body)
+        self.assertIn('새로 읽음 1통', body)
 
     def test_evening_zero_delta_report_explains_duplicate_prevention(self):
         report = base_report() | {'status': 'completed', 'attendance': '오늘 이미 출석 완료',
