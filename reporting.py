@@ -102,23 +102,22 @@ def render(report):
         lines += [str(i) + '. ' + a for i, a in enumerate(f['actions'], 1)]
     def cell(value):
         return str(value).replace('|', r'\|').replace('\n', ' ')
-    lines += ['#### 인벤 처리 결과', '', '| 항목 | 결과 |', '|---|---|',
-              '| 로그인 | ' + cell(report.get('login', '시작 전')) + ' |',
-              '| 출석 | ' + cell(report.get('attendance', '시작 전')) + ' |',
-              '| 마블 | ' + cell(report.get('marble', '시작 전')) + ' |',
-              '| 보상 쪽지 | ' + cell(report.get('notes', '시작 전')) + f" · 새로 읽음 {report.get('notes_read', 0)}통 |",
-              f"| 사용한 주사위 | 무료 {report.get('free_rolls',0)}회 / 추가 {report.get('paid_rolls',0)}회 |", '',
-              '#### 이번 실행 보상', '',
-              '| 구분 | 보상 |', '|---|---|',
-              '| 출석 보상 | ' + cell(report.get('attendance_reward_label', '이번 실행에서 별도 보상 수치 확인 없음')) + ' (마블과 별도) |']
+    lines += ['#### 📋 처리 결과', '',
+              '- **로그인:** ' + cell(report.get('login', '시작 전')),
+              '- **출석:** ' + cell(report.get('attendance', '시작 전')),
+              '- **마블:** ' + cell(report.get('marble', '시작 전')),
+              '- **보상 쪽지:** ' + cell(report.get('notes', '시작 전')) + f" · 새로 읽음 {report.get('notes_read', 0)}통",
+              f"- **주사위:** 무료 {report.get('free_rolls',0)}회 / 추가 {report.get('paid_rolls',0)}회", '',
+              '#### 🎁 이번 실행 보상', '',
+              '- **출석:** ' + cell(report.get('attendance_reward_label', '이번 실행에서 별도 보상 수치 확인 없음')) + ' (마블과 별도)']
     net = report.get('marble_net')
     gross, cost = report.get('marble_gross_ini'), report.get('purchase_cost')
     if net is not None and gross is not None and cost is not None:
         # Calculate from confirmed income and cost, never from a cached net.
-        lines += [f"| 마블 순보상 | 경험치 {net['experience']} · 베니 {net['beni']} · **이니 {gross - cost:+,}** |",
-                  f"| 이니 정산 | 획득 {gross:,} − 구매비 {cost:,} = **순이니 {gross - cost:+,}** |"]
+        lines += [f"- **마블 순보상:** 경험치 {net['experience']} · 베니 {net['beni']} · **이니 {gross - cost:+,}**",
+                  f"- **이니 정산:** 획득 {gross:,} − 구매비 {cost:,} = **순이니 {gross - cost:+,}**"]
     else:
-        lines += ['| 마블 순보상 | 확인 불가 (0으로 간주하지 않음) |', '']
+        lines += ['- 마블 순보상: 확인 불가 (0으로 간주하지 않음)', '']
         if cost is not None:
             lines.append(f'- 기록으로 확인된 실제 구매비: {cost:,}이니')
         else:
@@ -203,3 +202,4 @@ if __name__ == '__main__':
             'marble_gross_ini': 450, 'marble_net': {'experience': 50, 'beni': 11, 'ini': 250}})
     elif args.fallback and not Path('result.json').exists():
         publish(fallback({s:os.getenv('OUTCOME_' + s.upper()) for s in ['install','checks','run']}))
+
