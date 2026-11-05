@@ -119,10 +119,13 @@ def lookup(now):
     try:
         from google.oauth2 import service_account
         from google.auth.transport.requests import AuthorizedSession
+        from requests.adapters import HTTPAdapter
+        from urllib3.util.retry import Retry
         info = json.loads(os.environ["WOW_DRIVE_SERVICE_ACCOUNT"])
         credentials = service_account.Credentials.from_service_account_info(
             info, scopes=["https://www.googleapis.com/auth/drive.readonly"])
         session = AuthorizedSession(credentials)
+        session.mount('https://', HTTPAdapter(max_retries=Retry(total=2, connect=2, read=2, status=2, backoff_factor=0.5, status_forcelist=[429, 500, 502, 503, 504], allowed_methods=['GET'])))
         q = "'%s' in parents and trashed = false" % FOLDER
         files, page = [], None
         while True:
