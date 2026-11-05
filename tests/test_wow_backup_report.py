@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import Mock
-from wow_backup_report import changed_files, compare_files
+from wow_backup_report import changed_files, compare_files, select_log
 
 LOG = '&quot;C:\\WoW_Backup\\Current\\WTF\\Config.wtf&quot; 파일 업데이트 중'
 NAME = '와우 백업 2026-11-05 020001.387.html'
@@ -21,11 +21,15 @@ def session(size='5', stamp='2026-11-04T17:00:00Z'):
     return s
 
 class BackupDriveTests(unittest.TestCase):
+    def test_test_mode_selects_latest_without_changing_morning_selection(self):
+        files = [{'name': NAME}, {'name': '와우 백업 2026-11-05 134421.935.html'}]
+        self.assertEqual(select_log(files, '2026-11-05')['name'], NAME)
+        self.assertEqual(select_log(files, '2026-11-05', True)['name'], files[1]['name'])
     def test_extract(self):
         self.assertEqual(changed_files(LOG + LOG), [('WTF', 'Config.wtf')])
         self.assertEqual(changed_files(LOG.replace('업데이트', '삭제')), [])
     def test_matching_metadata(self):
-        self.assertIn('1개 파일의 경로·용량·수정 시각 일치', compare_files(session(), LOG, NAME, MANIFEST))
+        self.assertIn('1개의 경로·용량·수정 시각 일치', compare_files(session(), LOG, NAME, MANIFEST))
     def test_size_and_time_mismatch(self):
         for s in (session(size='6'), session(stamp='2026-11-04T17:00:03Z')):
             self.assertIn('확인 필요', compare_files(s, LOG, NAME, MANIFEST))
