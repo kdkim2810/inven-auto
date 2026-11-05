@@ -144,7 +144,8 @@ def lookup(now):
         response.raise_for_status()
         content = response.content.decode("utf-8-sig")
         return describe_log(content, item["name"]) + compare_files(session, content)
-    except Exception:
+    except Exception as exc:
+        print('Drive 조회 오류 유형:', type(exc).__name__, 'HTTP 상태:', getattr(getattr(exc, 'response', None), 'status_code', None))
         return "확인 불가 (드라이브 연결 또는 인증 확인 필요)"
 
 def main():
