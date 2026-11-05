@@ -1,5 +1,5 @@
-# WoW backup metadata prototype
+# WoW backup metadata verification
 
-This branch is a prototype and is not deployed. `Write-WowBackupMetadata.ps1` must run on Windows only after FreeFileSync has exited and its final HTML log has been saved. The script accepts the exact completed log path and records metadata for the changed files in that log. The manifest is saved beside that log. The report compares the manifest with Google Drive.
+The Windows task runs `Run-WowBackup.ps1` with the existing FreeFileSync batch configuration. Once FreeFileSync exits and its completed log is found, the wrapper calls `Write-WowBackupMetadata.ps1` to save metadata alongside that exact log. Google Drive syncs the log and manifest. The morning report compares changed-file paths, sizes, and modification times in the manifest against Drive.
 
-Do not configure this script as a FreeFileSync post-sync command: the log may not yet be saved at that point. Before deployment, inspect the installed FreeFileSync version and scheduled task, choose a reliable way to run the script after the job finishes, test the script on Windows and verify Drive preserves the timestamps. Do not merge into the live workflow until the end-to-end test succeeds. Missing or invalid manifests must not be treated as successful comparison.
+The scripts contain installation paths for this PC; preserve the original task export before changing the schedule. Do not use FreeFileSync's post-sync command for the manifest, since its log may not yet be saved. Missing or incomplete manifests must not be treated as successful comparisons.
