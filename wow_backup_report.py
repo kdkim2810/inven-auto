@@ -111,7 +111,7 @@ def compare_files(session, content):
     if not paths:
         return '\n\n**Drive 파일 대조:** 이번 로그에서 추가·수정된 파일이 확인되지 않아 대조할 파일이 없습니다.'
     if missing:
-        return f'\n\n**Drive 파일 대조: 확인 필요** — {len(paths)}개 중 {checked}개 확인, {len(missing)}개 경로 미확인 또는 중복. 동기화 지연이나 접근 제한 여부를 확인하세요.'
+        return f'\n\n**Drive 파일 대조: 확인 필요** — {len(paths)}개 중 {checked}개 확인, {len(missing)}개 경로 미확인 또는 중복. 예: ' + ', '.join(p.split(' / ')[-1] for p in missing[:5]) + '. 동기화 지연이나 접근 제한 여부를 확인하세요.'
     return f'\n\n**Drive 파일 대조: 완료** — 로그에 기록된 추가·수정 파일 {checked}개 경로 확인. 파일 내용의 일치 여부까지 확인한 것은 아닙니다.'
 
 
