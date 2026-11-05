@@ -36,21 +36,13 @@ def describe_log(content, name):
     match = NAME.fullmatch(name)
     stamp = match.group(1) + ' ' + ':'.join(match.group(2)[i:i+2] for i in (0, 2, 4)) if match else '확인 불가'
     status = classify(content)
-    rows = [
-        ('PC 백업 결과', status),
-        ('백업 시작 (한국)', stamp),
-        ('처리한 항목·용량', extract(r'처리된 항목:\s*([\d,]+\s*\([^)]+\))')),
-        ('소요 시간', extract(r'전체 시간:\s*([\d:]+)')),
-        ('검사한 항목', extract(r'([\d,]+개 항목 발견)')),
-        ('로그 업로드', 'Google Drive에서 당일 로그 조회 성공'),
-        ('로그 파일', name),
-    ]
-    result = '| 점검 항목 | 확인 결과 |\n|---|---|\n'
-    result += '\n'.join('| ' + k + ' | ' + v.replace('|', r'\|') + ' |' for k, v in rows)
-    result += '\n\n**판정 의미:** ' + ('PC 백업 작업이 성공했고, 그 결과 로그가 Google Drive에 도착했습니다.' if status == '성공' else '백업 로그에서 정상 완료를 확인하지 못했습니다. 로그와 실행 결과 점검이 필요합니다.')
-    result += '\n\n**확인 범위:** 로그 기준의 실행 결과입니다. 실제 설정·애드온 파일 전체의 누락, 원본과의 일치, Drive 업로드 완료 및 게임 복구 가능성까지 검증한 것은 아닙니다.'
+    symbol = '✅' if status == '성공' else '⚠️'
+    result = f"{symbol} **PC 백업 {status}** · {stamp} (한국)\n\n"
+    result += '- **처리:** ' + extract(r'처리된 항목:\s*([\d,]+\s*\([^)]+\))') + ' · **소요:** ' + extract(r'전체 시간:\s*([\d:]+)') + '\n'
+    result += '- **검사:** ' + extract(r'([\d,]+개 항목 발견)') + '\n'
+    result += '- **백업 로그:** Google Drive에서 확인\n'
     if status != '성공':
-        result += '\n\n**다음 조치:** PC의 FreeFileSync 로그에서 경고·오류를 확인하고 Google Drive 동기화 상태를 확인하세요.'
+        result += '\n**확인할 사항:** PC의 FreeFileSync 로그와 Drive 동기화 상태를 확인하세요.\n'
     return result
 
 CURRENT = '1h2ydphZMINu7XW5kJLqA3OHAjuGfxve2'
@@ -107,12 +99,12 @@ def compare_files(session, content):
                 else:
                     checked += 1
     except Exception:
-        return '\n\n**Drive 파일 대조: 확인 불가** (접근 권한 또는 연결 문제). 파일 누락으로 단정하지 않습니다.'
+        return '\n**Drive 파일 대조: 확인 불가** (접근 권한 또는 연결 문제). 파일 누락으로 단정하지 않습니다.'
     if not paths:
-        return '\n\n**Drive 파일 대조:** 이번 로그에서 추가·수정된 파일이 확인되지 않아 대조할 파일이 없습니다.'
+        return '\n**Drive 파일 대조:** 이번 로그에서 추가·수정된 파일이 확인되지 않아 대조할 파일이 없습니다.'
     if missing:
-        return f'\n\n**Drive 파일 대조: 확인 필요** — {len(paths)}개 중 {checked}개 확인, {len(missing)}개 경로 미확인 또는 중복. 예: ' + ', '.join(p.split(' / ')[-1] for p in missing[:5]) + '. 동기화 지연이나 접근 제한 여부를 확인하세요.'
-    return f'\n\n**Drive 파일 대조: 완료** — 로그에 기록된 추가·수정 파일 {checked}개 경로 확인. 파일 내용의 일치 여부까지 확인한 것은 아닙니다.'
+        return f'\n**Drive 파일 대조: 확인 필요** — {len(paths)}개 중 {checked}개 확인, {len(missing)}개 경로 미확인 또는 중복. 예: ' + ', '.join(p.split(' / ')[-1] for p in missing[:5]) + '. 동기화 지연이나 접근 제한 여부를 확인하세요.'
+    return f'\n**Drive 파일 대조: 완료** — 로그에 기록된 추가·수정 파일 {checked}개 경로 확인. 경로 존재 여부 기준이며 파일 내용 일치는 확인하지 않았습니다.'
 
 
 def lookup(now):
@@ -166,4 +158,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
