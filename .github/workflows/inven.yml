@@ -73,6 +73,14 @@ jobs:
             printf '%s\n' '# 실패 | 인벤 실행 결과 확인 필요' '' '결과 보고서를 만들지 못해 출석·보상·구매의 완료 여부를 확정할 수 없습니다.' '' '해결: 아래 실행 상세에서 실패한 단계를 확인하세요. 보상·구매 내역 확인 전에는 재구매하지 마세요.' '' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > notification-report.md
             printf '%s\n' '[실패] 인벤 출석·마블 | 결과 보고서 생성 실패' > notification-title.txt
           fi
+      - name: Append WoW backup result
+        if: ${{ always() && !cancelled() }}
+        env:
+          WOW_DRIVE_SERVICE_ACCOUNT: ${{ secrets.WOW_DRIVE_SERVICE_ACCOUNT }}
+        shell: bash
+        run: |
+          python -m pip install google-auth requests || true
+          python wow_backup_report.py || printf '\n#### 오늘 와우 백업\n\n- 확인 불가 (점검 프로그램 오류)\n' >> notification-report.md
       - name: Notify result by assigned issue
         if: ${{ always() && !cancelled() }}
         env:
