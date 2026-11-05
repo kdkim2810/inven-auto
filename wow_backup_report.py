@@ -53,6 +53,68 @@ def describe_log(content, name):
         result += '\n\n**다음 조치:** PC의 FreeFileSync 로그에서 경고·오류를 확인하고 Google Drive 동기화 상태를 확인하세요.'
     return result
 
+CURRENT = '1h2ydphZMINu7XW5kJLqA3OHAjuGfxve2'
+
+
+def changed_files(content):
+    text = html.unescape(re.sub(r'<[^>]+>', ' ', content))
+    pattern = r'"C:\\WoW_Backup\\Current\\([^"\r\n]+)"\s*파일\s*(업데이트|생성|복사)\s*중'
+    return list(dict.fromkeys(tuple(path.split('\\')) for path, _ in re.findall(pattern, text, re.I)))
+
+
+def compare_files(session, content):
+    paths = changed_files(content)
+    cache = {}
+    def children(parent):
+        if parent not in cache:
+            result, token = [], None
+            while True:
+                params = {'q': "'%s' in parents and trashed = false" % parent,
+                          'fields': 'nextPageToken,files(id,name,mimeType,size)', 'pageSize': 1000}
+                if token:
+                    params['pageToken'] = token
+                response = session.get('https://www.googleapis.com/drive/v3/files', params=params, timeout=20)
+                response.raise_for_status()
+                data = response.json()
+                result.extend(data.get('files', []))
+                token = data.get('nextPageToken')
+                if not token:
+                    break
+            cache[parent] = result
+        return cache[parent]
+    missing, checked = [], 0
+    try:
+        # Explicitly check access even on days with no changed files.
+        root = session.get('https://www.googleapis.com/drive/v3/files/' + CURRENT,
+                           params={'fields': 'id,name,mimeType'}, timeout=20)
+        root.raise_for_status()
+        for path in paths:
+            parent = CURRENT
+            for index, part in enumerate(path):
+                matches = [f for f in children(parent) if f.get('name') == part]
+                if len(matches) != 1:
+                    missing.append(' / '.join(path))
+                    break
+                obj = matches[0]
+                if index < len(path) - 1:
+                    if obj.get('mimeType') != 'application/vnd.google-apps.folder':
+                        missing.append(' / '.join(path))
+                        break
+                    parent = obj['id']
+                elif obj.get('mimeType') == 'application/vnd.google-apps.folder':
+                    missing.append(' / '.join(path))
+                    break
+                else:
+                    checked += 1
+    except Exception:
+        return '\n\n**Drive 파일 대조: 확인 불가** (접근 권한 또는 연결 문제). 파일 누락으로 단정하지 않습니다.'
+    if not paths:
+        return '\n\n**Drive 파일 대조:** 이번 로그에서 추가·수정된 파일이 확인되지 않아 대조할 파일이 없습니다.'
+    if missing:
+        return f'\n\n**Drive 파일 대조: 확인 필요** — {len(paths)}개 중 {checked}개 확인, {len(missing)}개 경로 미확인 또는 중복. 동기화 지연이나 접근 제한 여부를 확인하세요.'
+    return f'\n\n**Drive 파일 대조: 완료** — 로그에 기록된 추가·수정 파일 {checked}개 경로 확인. 파일 내용의 일치 여부까지 확인한 것은 아닙니다.'
+
+
 def lookup(now):
     try:
         from google.oauth2 import service_account
@@ -80,7 +142,8 @@ def lookup(now):
         response = session.get("https://www.googleapis.com/drive/v3/files/" + item["id"],
                                params={"alt": "media"}, timeout=20)
         response.raise_for_status()
-        return describe_log(response.content.decode("utf-8-sig"), item["name"])
+        content = response.content.decode("utf-8-sig")
+        return describe_log(content, item["name"]) + compare_files(session, content)
     except Exception:
         return "확인 불가 (드라이브 연결 또는 인증 확인 필요)"
 
@@ -99,3 +162,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
