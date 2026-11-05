@@ -100,7 +100,7 @@ class ReportingTests(unittest.TestCase):
         report = failure(base_report() | {'purchase_cost':200, 'purchase_reserved':200}, 'HISTORY_MISMATCH')
         text = render(report)
         self.assertIn('실제 구매비: 200이니', text)
-        self.assertIn('| 마블 순보상 | 확인 불가', text)
+        self.assertIn('마블 순보상: 확인 불가', text)
         self.assertNotIn('이니 +0', text)
 
     def test_real_empty_square_and_daily_cost_reconciliation(self):
@@ -375,3 +375,4 @@ class ReportingTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
