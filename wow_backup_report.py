@@ -53,7 +53,7 @@ def lookup(now):
         response = session.get("https://www.googleapis.com/drive/v3/files/" + item["id"],
                                params={"alt": "media"}, timeout=20)
         response.raise_for_status()
-        return classify(response.text) + " — " + item["name"]
+        return classify(response.content.decode("utf-8-sig")) + " — " + item["name"]
     except Exception:
         return "확인 불가 (드라이브 연결 또는 인증 확인 필요)"
 
