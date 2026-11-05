@@ -182,7 +182,8 @@ def lookup(now, test_mode=False):
 
 def main():
     now = datetime.now(ZoneInfo("Asia/Seoul"))
-    test_mode = os.getenv("RUN_MODE") == "notify_success_test"\n    if not test_mode and not time(7, 0) <= now.time() < time(12, 0):
+    test_mode = os.getenv("RUN_MODE") == "notify_success_test"
+    if not test_mode and not time(7, 0) <= now.time() < time(12, 0):
         return
     path = Path("notification-report.md")
     if not path.exists():
