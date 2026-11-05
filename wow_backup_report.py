@@ -10,11 +10,11 @@ from zoneinfo import ZoneInfo
 FOLDER = "1swZPysOCRapZZgDYPl9jxH89UuTf4jLM"
 NAME = re.compile(r"^와우 백업 (\d{4}-\d{2}-\d{2}) (\d{6})\.\d+\.html$")
 
-def select_log(files, today):
+def select_log(files, today, test_mode=False):
     matches = []
     for item in files:
         match = NAME.fullmatch(item.get("name", ""))
-        if match and match.group(1) == today and "015500" <= match.group(2) <= "030000":
+        if match and match.group(1) == today and (test_mode or "015500" <= match.group(2) <= "030000"):
             matches.append((match.group(2), item))
     return max(matches, key=lambda pair: pair[0])[1] if matches else None
 
@@ -128,13 +128,13 @@ def compare_files(session, content, log_name, manifest):
     except Exception:
         return '\n**Drive 파일 대조: 확인 불가** (접근 권한 또는 연결 문제). 파일 누락으로 단정하지 않습니다.'
     if not paths:
-        return '\n**Drive 파일 대조:** 이번 로그에서 추가·수정된 파일이 확인되지 않아 대조할 파일이 없습니다.'
+        return '\n**Drive 동기화:** 변경된 파일 없음 · 로그와 목록 확인 완료'
     if missing:
         return f'\n**Drive 파일 대조: 확인 필요** — {len(paths)}개 중 {checked}개 확인, {len(missing)}개 경로·용량·수정 시각 불일치 또는 확인 불가. 예: ' + ', '.join(p.split(' / ')[-1] for p in missing[:5]) + '. 동기화 지연이나 접근 제한 여부를 확인하세요.'
-    return f'\n**Drive 파일 대조: 완료** — 로그에 기록된 추가·수정 파일 {checked}개 파일의 경로·용량·수정 시각 일치.'
+    return f'\n**Drive 파일 대조: 완료** — 로그에 기록된 추가·수정 파일 {checked}개의 경로·용량·수정 시각 일치.'
 
 
-def lookup(now):
+def lookup(now, test_mode=False):
     try:
         from google.oauth2 import service_account
         from google.auth.transport.requests import AuthorizedSession
@@ -158,7 +158,7 @@ def lookup(now):
             page = data.get("nextPageToken")
             if not page:
                 break
-        item = select_log(files, now.date().isoformat())
+        item = select_log(files, now.date().isoformat(), test_mode)
         if not item:
             return "오늘 새벽 백업 로그 없음 (미실행 또는 동기화 지연 가능)"
         response = session.get("https://www.googleapis.com/drive/v3/files/" + item["id"],
@@ -182,12 +182,12 @@ def lookup(now):
 
 def main():
     now = datetime.now(ZoneInfo("Asia/Seoul"))
-    if not time(7, 0) <= now.time() < time(12, 0):
+    test_mode = os.getenv("RUN_MODE") == "notify_success_test"\n    if not test_mode and not time(7, 0) <= now.time() < time(12, 0):
         return
     path = Path("notification-report.md")
     if not path.exists():
         return
-    status = lookup(now)
+    status = lookup(now, test_mode)
     with path.open("a", encoding="utf-8") as out:
         out.write("\n---\n\n### 와우 백업 점검\n\n" + status + "\n")
         if '로그 없음' in status or '인증 확인' in status:
