@@ -88,8 +88,12 @@ def render(report):
         lines += ['**결과: 연결 검사 성공. 출석 보상·주사위·쪽지 읽음 처리는 하지 않았습니다.**']
     else:
         lines += ['**결과를 확정하지 못했습니다. 성공으로 간주하지 마세요.**']
-    lines += ['', '- 실행 시각(한국): ' + report.get('started_at', '확인 불가'),
-              '- 실행 방식: ' + report.get('trigger', '확인 불가')]
+    stamp = report.get('started_at', '확인 불가')
+    try:
+        stamp = datetime.fromisoformat(stamp).strftime('%Y-%m-%d %H:%M:%S')
+    except (ValueError, TypeError):
+        pass
+    lines += ['', '**실행 시각:** ' + stamp + ' (한국)', '']
     if f:
         lines += ['', '#### 중단 단계',
                   '**' + report.get('phase', '실행 준비') + '** — ' + f['title'],
@@ -98,24 +102,23 @@ def render(report):
         lines += [str(i) + '. ' + a for i, a in enumerate(f['actions'], 1)]
     def cell(value):
         return str(value).replace('|', r'\|').replace('\n', ' ')
-    lines += ['', '#### 처리 결과', '',
-              '- 로그인: ' + cell(report.get('login', '시작 전')),
-              '- 출석: ' + cell(report.get('attendance', '시작 전')),
-              '- 마블: ' + cell(report.get('marble', '시작 전')),
-              '- 보상 쪽지: ' + cell(report.get('notes', '시작 전')),
-              f"- 새로 읽음: {report.get('notes_read', 0)}통", '',
-              f"- 사용한 주사위: 무료 {report.get('free_rolls',0)}회 / 추가 {report.get('paid_rolls',0)}회", '',
-              '#### 출석 보상', '',
-              '- 출석 보상: ' + report.get('attendance_reward_label', '이번 실행에서 별도 보상 수치 확인 없음') + ' (마블과 별도)', '',
-              '#### 이번 실행 마블 보상', '']
+    lines += ['#### 인벤 처리 결과', '', '| 항목 | 결과 |', '|---|---|',
+              '| 로그인 | ' + cell(report.get('login', '시작 전')) + ' |',
+              '| 출석 | ' + cell(report.get('attendance', '시작 전')) + ' |',
+              '| 마블 | ' + cell(report.get('marble', '시작 전')) + ' |',
+              '| 보상 쪽지 | ' + cell(report.get('notes', '시작 전')) + f" · 새로 읽음 {report.get('notes_read', 0)}통 |",
+              f"| 사용한 주사위 | 무료 {report.get('free_rolls',0)}회 / 추가 {report.get('paid_rolls',0)}회 |", '',
+              '#### 이번 실행 보상', '',
+              '| 구분 | 보상 |', '|---|---|',
+              '| 출석 보상 | ' + cell(report.get('attendance_reward_label', '이번 실행에서 별도 보상 수치 확인 없음')) + ' (마블과 별도) |']
     net = report.get('marble_net')
     gross, cost = report.get('marble_gross_ini'), report.get('purchase_cost')
     if net is not None and gross is not None and cost is not None:
         # Calculate from confirmed income and cost, never from a cached net.
-        lines += [f"- 마블 순보상: 경험치 {net['experience']} · 베니 {net['beni']} · 이니 {gross - cost:+,}",
-                  f"- 이니 계산: 획득 {gross:,} − 구매비 {cost:,} = **순이니 {gross - cost:+,}**"]
+        lines += [f"| 마블 순보상 | 경험치 {net['experience']} · 베니 {net['beni']} · **이니 {gross - cost:+,}** |",
+                  f"| 이니 정산 | 획득 {gross:,} − 구매비 {cost:,} = **순이니 {gross - cost:+,}** |"]
     else:
-        lines += ['- 마블 순보상: 확인 불가 (0으로 간주하지 않음)']
+        lines += ['| 마블 순보상 | 확인 불가 (0으로 간주하지 않음) |', '']
         if cost is not None:
             lines.append(f'- 기록으로 확인된 실제 구매비: {cost:,}이니')
         else:
