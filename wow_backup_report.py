@@ -3,7 +3,7 @@ import html
 import json
 import os
 import re
-from datetime import datetime, time
+from datetime import datetime, time, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -54,15 +54,32 @@ def changed_files(content):
     return list(dict.fromkeys(tuple(path.split('\\')) for path, _ in re.findall(pattern, text, re.I)))
 
 
-def compare_files(session, content):
+def compare_files(session, content, log_name, manifest):
     paths = changed_files(content)
+    try:
+        if manifest.get('version') != 1 or manifest.get('log_file') != log_name or manifest.get('errors'):
+            raise ValueError('invalid manifest')
+        entries = manifest['files']
+        metadata = {tuple(entry['path']): entry for entry in entries}
+        if len(metadata) != len(entries) or set(metadata) != set(paths):
+            raise ValueError('incomplete manifest')
+        for path, entry in metadata.items():
+            if not path or any(not isinstance(p, str) or p in ('', '.', '..') or '/' in p or chr(92) in p for p in path):
+                raise ValueError('invalid path')
+            if type(entry['size']) is not int or entry['size'] < 0:
+                raise ValueError('invalid size')
+            timestamp = datetime.fromisoformat(entry['modified'].replace('Z', '+00:00'))
+            if timestamp.tzinfo is None:
+                raise ValueError('missing timezone')
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return '\n**Drive 파일 대조: 확인 불가** — 백업 파일 목록이 없거나 불완전합니다.' 
     cache = {}
     def children(parent):
         if parent not in cache:
             result, token = [], None
             while True:
                 params = {'q': "'%s' in parents and trashed = false" % parent,
-                          'fields': 'nextPageToken,files(id,name,mimeType,size)', 'pageSize': 1000}
+                          'fields': 'nextPageToken,files(id,name,mimeType,size,modifiedTime)', 'pageSize': 1000}
                 if token:
                     params['pageToken'] = token
                 response = session.get('https://www.googleapis.com/drive/v3/files', params=params, timeout=20)
@@ -97,14 +114,24 @@ def compare_files(session, content):
                     missing.append(' / '.join(path))
                     break
                 else:
+                    entry = metadata[path]
+                    try:
+                        actual_time = datetime.fromisoformat(obj['modifiedTime'].replace('Z', '+00:00'))
+                        expected_time = datetime.fromisoformat(entry['modified'].replace('Z', '+00:00'))
+                        if int(obj['size']) != entry['size'] or abs((actual_time - expected_time).total_seconds()) > 2:
+                            missing.append(' / '.join(path))
+                            break
+                    except (KeyError, ValueError, TypeError):
+                        missing.append(' / '.join(path))
+                        break
                     checked += 1
     except Exception:
         return '\n**Drive 파일 대조: 확인 불가** (접근 권한 또는 연결 문제). 파일 누락으로 단정하지 않습니다.'
     if not paths:
         return '\n**Drive 파일 대조:** 이번 로그에서 추가·수정된 파일이 확인되지 않아 대조할 파일이 없습니다.'
     if missing:
-        return f'\n**Drive 파일 대조: 확인 필요** — {len(paths)}개 중 {checked}개 확인, {len(missing)}개 경로 미확인 또는 중복. 예: ' + ', '.join(p.split(' / ')[-1] for p in missing[:5]) + '. 동기화 지연이나 접근 제한 여부를 확인하세요.'
-    return f'\n**Drive 파일 대조: 완료** — 로그에 기록된 추가·수정 파일 {checked}개 경로 확인.'
+        return f'\n**Drive 파일 대조: 확인 필요** — {len(paths)}개 중 {checked}개 확인, {len(missing)}개 경로·용량·수정 시각 불일치 또는 확인 불가. 예: ' + ', '.join(p.split(' / ')[-1] for p in missing[:5]) + '. 동기화 지연이나 접근 제한 여부를 확인하세요.'
+    return f'\n**Drive 파일 대조: 완료** — 로그에 기록된 추가·수정 파일 {checked}개 파일의 경로·용량·수정 시각 일치.'
 
 
 def lookup(now):
@@ -138,7 +165,17 @@ def lookup(now):
                                params={"alt": "media"}, timeout=20)
         response.raise_for_status()
         content = response.content.decode("utf-8-sig")
-        return describe_log(content, item["name"]) + compare_files(session, content)
+        manifests = [f for f in files if f.get('name') == item['name'] + '.metadata.json']
+        manifest = None
+        if len(manifests) == 1:
+            manifest_response = session.get("https://www.googleapis.com/drive/v3/files/" + manifests[0]['id'],
+                                            params={"alt": "media"}, timeout=20)
+            manifest_response.raise_for_status()
+            try:
+                manifest = json.loads(manifest_response.content.decode('utf-8-sig'))
+            except (ValueError, UnicodeError):
+                pass
+        return describe_log(content, item["name"]) + compare_files(session, content, item['name'], manifest)
     except Exception as exc:
         print('Drive 조회 오류 유형:', type(exc).__name__, 'HTTP 상태:', getattr(getattr(exc, 'response', None), 'status_code', None))
         return "확인 불가 (드라이브 연결 또는 인증 확인 필요)"
@@ -158,5 +195,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
