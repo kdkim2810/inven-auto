@@ -20,9 +20,10 @@ KST = ZoneInfo('Asia/Seoul')
 
 
 class TaskError(Exception):
-    def __init__(self, message, retryable=True):
+    def __init__(self, message, retryable=True, session_required=False):
         super().__init__(message)
         self.retryable = retryable
+        self.session_required = session_required
 
 
 def login_failure(page):
@@ -108,7 +109,7 @@ def parse_browser_seed(raw, account):
             raise ValueError
         return result
     except (ValueError, KeyError, TypeError, AttributeError, UnicodeError):
-        raise TaskError('등록한 해피대낙 세션 형식 또는 계정이 다릅니다. 다시 복사해 등록하세요.', False) from None
+        raise TaskError('등록한 해피대낙 세션 형식 또는 계정이 다릅니다. 다시 복사해 등록하세요.', False, session_required=True) from None
 
 
 def load_state(password, account):
@@ -162,7 +163,7 @@ def refresh_state(data, password, account):
         if session['user']['email'].lower() != account.lower() or not isinstance(token, str) or not token:
             raise ValueError
     except (ValueError, KeyError, TypeError, IndexError, AttributeError):
-        raise TaskError('저장된 세션의 만료 정보 또는 계정 확인 실패. 세션 재등록 필요.', False) from None
+        raise TaskError('저장된 세션의 만료 정보 또는 계정 확인 실패. 세션 재등록 필요.', False, session_required=True) from None
     # This is the site's public anonymous client key, not an account credential.
     public_key = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRkZ3FveXBvZ2ZjcmtnY2V5a3p4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDcyNTE0NTIsImV4cCI6MjA2MjgyNzQ1Mn0.0qEjhMzLlkS8wDdXJlWYIKJsSVCgnvzSrle9D5SFHWE'
     request = Request('https://ddgqoypogfcrkgceykzx.supabase.co/auth/v1/token?grant_type=refresh_token',
@@ -173,7 +174,7 @@ def refresh_state(data, password, account):
             refreshed = json.load(response)
     except HTTPError as exc:
         if exc.code in (400, 401, 403):
-            raise TaskError('해피대낙 갱신 토큰이 만료·취소되어 세션 재등록이 필요합니다.', False) from None
+            raise TaskError('해피대낙 갱신 토큰이 만료·취소되어 세션 재등록이 필요합니다.', False, session_required=True) from None
         raise TaskError('해피대낙 세션 갱신 서버 일시 오류. 1시간 후 재시도합니다.') from None
     except (URLError, TimeoutError, OSError, ValueError):
         raise TaskError('해피대낙 세션 갱신 통신 실패. 1시간 후 재시도합니다.') from None
@@ -310,7 +311,7 @@ def execute(check_only=False):
         return {'status': 'setup_required', 'detail': '구글 계정 Secrets 등록 대기', 'retryable': False}
     data = load_state(password, account)
     if not data.get('storage') and os.getenv('HAPPY_ALLOW_GOOGLE_LOGIN') != 'true':
-        return {'status': 'setup_required', 'detail': '초기 해피대낙 세션 등록 필요', 'retryable': False}
+        return {'status': 'setup_required', 'detail': '초기 해피대낙 세션 등록 필요', 'retryable': False, 'session_required': True}
     refreshed = refresh_state(data, password, account)
     day = now().date().isoformat()
     result = {'session_refreshed': refreshed, 'login_status': '미확인', 'review_status': '미시도',
@@ -339,7 +340,7 @@ def execute(check_only=False):
                 page.get_by_role('button', name='로그아웃', exact=True).wait_for(timeout=15000)
             except Exception:
                 if os.getenv('HAPPY_ALLOW_GOOGLE_LOGIN') != 'true':
-                    raise TaskError('세션이 만료되거나 거부되었습니다. 세션 재등록 필요.', False) from None
+                    raise TaskError('세션이 만료되거나 거부되었습니다. 세션 재등록 필요.', False, session_required=True) from None
                 google_login(page, account, password)
             result['stage'] = '계정·포인트 조회'
             before = balance(page, account)
@@ -416,7 +417,8 @@ def execute(check_only=False):
             uncertain = submitted or (data.get('day') == day and data.get('review_status') == 'pending')
             detail = str(exc) if isinstance(exc, TaskError) else '화면 처리·통신 또는 상태 저장 실패. 원본 오류는 비밀값 보호를 위해 생략했습니다.'
             result.update(status='review_unknown' if uncertain else 'failed', detail=detail,
-                          retryable=False if uncertain else getattr(exc, 'retryable', True))
+                          retryable=False if uncertain else getattr(exc, 'retryable', True),
+                          session_required=getattr(exc, 'session_required', False))
             if submitted and result['review_status'] == '등록 요청 결과 확인 중':
                 result['review_status'] = '등록 결과 불명'
             return result
@@ -425,6 +427,14 @@ def execute(check_only=False):
                 browser.close()
             except Exception:
                 pass
+
+
+def notification_title(result, combined=False):
+    if result.get('session_required'):
+        return ('[조치 필요] 인벤·해피대낙 | 해피대낙 세션 갱신 필요' if combined else
+                '[조치 필요] 해피대낙 세션 갱신 필요')
+    return ('[확인 필요] 인벤·해피대낙 | 후기 작업 확인 필요' if combined else
+            '[해피대낙] ' + result['status'] + ' · 실행 결과')
 
 
 def report(result):
@@ -453,7 +463,15 @@ def report(result):
                    '실패 시점으로부터 1시간 후 1회 예정') if result.get('retryable') else
          '재등록하지 않음 (중복 방지)' if result.get('status') == 'review_unknown' else '없음'),
     ]
-    return '\n#### 해피대낙 후기\n\n| 항목 | 결과 |\n|---|---|\n' + ''.join(
+    action = (
+        '\n**⚠️ 해피대낙 세션 갱신 필요 — 자동 갱신으로 복구할 수 없어 직접 재등록해야 합니다.**\n\n'
+        '1. 해피대낙에서 다시 로그인합니다.\n'
+        '2. 확장 프로그램에서 **해피대낙 세션 복사**를 누릅니다.\n'
+        '3. [운영 저장소 Secrets](https://github.com/kdkim2810/inven-auto/settings/secrets/actions)의 '
+        '**HAPPY_STORAGE_STATE_RAW**를 새 값으로 저장합니다.\n\n'
+        '세션 값이나 비밀번호를 메일 답장으로 보내지 마세요.\n'
+    ) if result.get('session_required') else ''
+    return '\n#### 해피대낙 후기\n\n' + action + '\n| 항목 | 결과 |\n|---|---|\n' + ''.join(
         f'| {cell(name)} | {cell(value)} |\n' for name, value in rows)
 
 
@@ -478,12 +496,13 @@ def main():
             f.write(report(result))
         if result['status'] in ('failed', 'review_unknown', 'setup_required'):
             title = Path('notification-title.txt')
-            title.write_text('[확인 필요] 인벤·해피대낙 | 후기 작업 확인 필요\n')
+            title.write_text(notification_title(result, combined=True) + '\n')
         return
     try:
         result = execute(args.check)
     except TaskError as exc:
-        result = {'status': 'failed', 'detail': str(exc), 'retryable': exc.retryable and not args.check}
+        result = {'status': 'failed', 'detail': str(exc), 'retryable': exc.retryable and not args.check,
+                  'session_required': exc.session_required}
     except Exception:
         # Raw errors can contain OAuth URLs or credentials. Expose a fixed message only.
         result = {'status': 'failed', 'detail': '로그인 또는 화면 처리 실패. 사이트 변경·네트워크·추가 인증 확인 필요.', 'retryable': not args.check}
@@ -496,7 +515,7 @@ def main():
     Path('happy-report.md').write_text(report(result))
     print(report(result))
     if args.notify:
-        notify('[해피대낙] ' + result['status'] + ' · 실행 결과', report(result) + '\n' + run_url())
+        notify(notification_title(result), report(result) + '\n' + run_url())
     if result['status'] in ('failed', 'review_unknown'):
         raise SystemExit(1)
 
