@@ -53,6 +53,7 @@ jobs:
           HAPPY_GOOGLE_EMAIL: ${{ secrets.HAPPY_GOOGLE_EMAIL }}
           HAPPY_GOOGLE_PASSWORD: ${{ secrets.HAPPY_GOOGLE_PASSWORD }}
           HAPPY_SESSION_ENCRYPTED: ${{ secrets.HAPPY_SESSION_ENCRYPTED }}
+          HAPPY_STORAGE_STATE_RAW: ${{ secrets.HAPPY_STORAGE_STATE_RAW }}
           GH_TOKEN: ${{ github.token }}
         run: python happy.py --notify
       - uses: actions/cache/save@v4

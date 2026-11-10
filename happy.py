@@ -52,16 +52,47 @@ def key(password, account):
     return Fernet(base64.urlsafe_b64encode(raw))
 
 
-def load_state(password, account):
-    seed = os.getenv('HAPPY_SESSION_ENCRYPTED', '').strip()
-    if not CACHE.exists() and not seed:
-        return {}
-    from cryptography.fernet import InvalidToken
+def parse_browser_seed(raw, account):
     try:
-        return json.loads(key(password, account).decrypt(CACHE.read_bytes() if CACHE.exists() else seed.encode()))
-    except (InvalidToken, ValueError, KeyError):
-        return {}
+        if len(raw) > 200_000:
+            raise ValueError
+        state = json.loads(raw)
+        origins = state['origins']
+        if len(origins) != 1 or origins[0]['origin'] != ORIGIN:
+            raise ValueError
+        items = origins[0]['localStorage']
+        if len(items) != 1 or items[0]['name'] != 'sb-ddgqoypogfcrkgceykzx-auth-token':
+            raise ValueError
+        session = json.loads(items[0]['value'])
+        if session['user']['email'].lower() != account.lower():
+            raise ValueError
+        if not isinstance(session['access_token'], str) or not session['access_token']:
+            raise ValueError
+        if not isinstance(session['refresh_token'], str) or not session['refresh_token']:
+            raise ValueError
+        return {'cookies': [], 'origins': origins}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise TaskError('등록한 해피대낙 세션 형식 또는 계정이 다릅니다. 다시 복사해 등록하세요.', False) from None
 
+
+def load_state(password, account):
+    from cryptography.fernet import InvalidToken
+    data = {}
+    encrypted = os.getenv('HAPPY_SESSION_ENCRYPTED', '').strip()
+    if CACHE.exists() or encrypted:
+        try:
+            payload = CACHE.read_bytes() if CACHE.exists() else encrypted.encode()
+            data = json.loads(key(password, account).decrypt(payload))
+        except (InvalidToken, ValueError, KeyError):
+            data = {}
+    raw = os.getenv('HAPPY_STORAGE_STATE_RAW', '').strip()
+    if raw:
+        fingerprint = hashlib.sha256(raw.encode()).hexdigest()
+        if data.get('_seed_hash') != fingerprint:
+            # Keep the daily submission ledger while replacing an explicitly updated seed.
+            data['storage'] = parse_browser_seed(raw, account)
+            data['_seed_hash'] = fingerprint
+    return data
 
 def save_state(data, password, account):
     CACHE.parent.mkdir(mode=0o700, exist_ok=True)
@@ -257,7 +288,7 @@ def main():
         result = {'status': 'failed', 'detail': str(exc), 'retryable': exc.retryable and not args.check}
     except Exception:
         # Raw errors can contain OAuth URLs or credentials. Expose a fixed message only.
-        result = {'status': 'failed', 'detail': '로그인 또는 화면 처리 실패. 사이트 변경·네트워크·추가 인증 확인 필요.', 'retryable': True}
+        result = {'status': 'failed', 'detail': '로그인 또는 화면 처리 실패. 사이트 변경·네트워크·추가 인증 확인 필요.', 'retryable': not args.check}
     result.update(finished_at=now().isoformat(), date=now().date().isoformat(), check_only=args.check)
     if result.get('retryable'):
         result['retry_at'] = (now() + timedelta(hours=1)).isoformat()
