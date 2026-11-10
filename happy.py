@@ -130,6 +130,72 @@ def load_state(password, account):
             data['_seed_hash'] = fingerprint
     return data
 
+
+def refresh_state(data, password, account):
+    """Refresh expired site sessions through its published Supabase Auth endpoint."""
+    from urllib.error import HTTPError, URLError
+    from urllib.parse import unquote
+    from urllib.request import Request, urlopen
+    auth_key = 'sb-ddgqoypogfcrkgceykzx-auth-token'
+    storage = data.get('storage', {})
+    cookies = [c for c in storage.get('cookies', [])
+               if re.fullmatch(re.escape(auth_key) + r'(?:\.\d+)?', c['name'])]
+    if cookies:
+        cookies.sort(key=lambda c: int(c['name'].rsplit('.', 1)[1]) if c['name'] != auth_key else -1)
+        value = unquote(''.join(c['value'] for c in cookies))
+        if value.startswith('base64-'):
+            value = base64.urlsafe_b64decode(value[7:] + '=' * (-len(value[7:]) % 4)).decode()
+    else:
+        value = next((item['value'] for origin in storage.get('origins', []) if origin['origin'] == ORIGIN
+                      for item in origin.get('localStorage', []) if item['name'] == auth_key), '')
+    if not value:
+        return False
+    try:
+        session = json.loads(value)
+        expires = session.get('expires_at')
+        if expires is None:
+            payload = session['access_token'].split('.')[1]
+            expires = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))['exp']
+        if float(expires) > now().timestamp() + 120:
+            return False
+        token = session['refresh_token']
+        if session['user']['email'].lower() != account.lower() or not isinstance(token, str) or not token:
+            raise ValueError
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+        raise TaskError('저장된 세션의 만료 정보 또는 계정 확인 실패. 세션 재등록 필요.', False) from None
+    # This is the site's public anonymous client key, not an account credential.
+    public_key = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRkZ3FveXBvZ2ZjcmtnY2V5a3p4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDcyNTE0NTIsImV4cCI6MjA2MjgyNzQ1Mn0.0qEjhMzLlkS8wDdXJlWYIKJsSVCgnvzSrle9D5SFHWE'
+    request = Request('https://ddgqoypogfcrkgceykzx.supabase.co/auth/v1/token?grant_type=refresh_token',
+                      data=json.dumps({'refresh_token': token}).encode(),
+                      headers={'apikey': public_key, 'Content-Type': 'application/json'}, method='POST')
+    try:
+        with urlopen(request, timeout=30) as response:
+            refreshed = json.load(response)
+    except HTTPError as exc:
+        if exc.code in (400, 401, 403):
+            raise TaskError('해피대낙 갱신 토큰이 만료·취소되어 세션 재등록이 필요합니다.', False) from None
+        raise TaskError('해피대낙 세션 갱신 서버 일시 오류. 1시간 후 재시도합니다.') from None
+    except (URLError, TimeoutError, OSError, ValueError):
+        raise TaskError('해피대낙 세션 갱신 통신 실패. 1시간 후 재시도합니다.') from None
+    try:
+        if refreshed['user']['email'].lower() != account.lower():
+            raise ValueError
+        if not all(isinstance(refreshed[k], str) and refreshed[k] for k in ('access_token', 'refresh_token')):
+            raise ValueError
+        refreshed['expires_at'] = refreshed.get('expires_at') or int(now().timestamp()) + int(refreshed['expires_in'])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise TaskError('세션 갱신 응답의 계정·토큰 확인 실패.', False) from None
+    encoded = 'base64-' + base64.urlsafe_b64encode(json.dumps(refreshed, separators=(',', ':'), ensure_ascii=False).encode()).decode().rstrip('=')
+    chunks = [encoded[i:i + 3180] for i in range(0, len(encoded), 3180)]
+    data['storage'] = {'cookies': [{'name': auth_key + ('.' + str(i) if len(chunks) > 1 else ''),
+                                   'value': chunk, 'domain': 'www.xn--b20bo9bgx6cnga.com', 'path': '/',
+                                   'expires': now().timestamp() + 365 * 86400, 'httpOnly': False,
+                                   'secure': True, 'sameSite': 'Lax'} for i, chunk in enumerate(chunks)], 'origins': []}
+    # Persist the rotated token before opening any page or returning a result.
+    save_state(data, password, account)
+    return True
+
+
 def save_state(data, password, account):
     CACHE.parent.mkdir(mode=0o700, exist_ok=True)
     tmp = CACHE.with_suffix('.tmp')
@@ -245,8 +311,9 @@ def execute(check_only=False):
     data = load_state(password, account)
     if not data.get('storage') and os.getenv('HAPPY_ALLOW_GOOGLE_LOGIN') != 'true':
         return {'status': 'setup_required', 'detail': '초기 해피대낙 세션 등록 필요', 'retryable': False}
+    refreshed = refresh_state(data, password, account)
     day = now().date().isoformat()
-    result = {'login_status': '미확인', 'review_status': '미시도',
+    result = {'session_refreshed': refreshed, 'login_status': '미확인', 'review_status': '미시도',
               'points_status': '미확인', 'before': None, 'after': None,
               'balance': None, 'point_delta': None, 'points_confirmed': False,
               'review_text': TEXT, 'stage': '로그인 세션 확인', 'retryable': False}
@@ -372,6 +439,7 @@ def report(result):
     rows = [
         ('결과', labels.get(result.get('status'), '⚠️ 결과 불명')),
         ('로그인', result.get('login_status', '미확인')),
+        ('세션 갱신', '완료' if result.get('session_refreshed') else '미실행'),
         ('리뷰 등록', result.get('review_status', '미시도')),
         ('작성 문구', result.get('review_text', TEXT)),
         ('작성 전 포인트', points(result.get('before'))),
