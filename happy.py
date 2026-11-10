@@ -53,25 +53,61 @@ def key(password, account):
 
 
 def parse_browser_seed(raw, account):
+    from urllib.parse import unquote
+    auth_key = 'sb-ddgqoypogfcrkgceykzx-auth-token'
+    auth_pattern = re.escape(auth_key) + r'(?:\.\d+)?'
     try:
         if len(raw) > 200_000:
             raise ValueError
         state = json.loads(raw)
-        origins = state['origins']
-        if len(origins) != 1 or origins[0]['origin'] != ORIGIN:
-            raise ValueError
-        items = origins[0]['localStorage']
-        if len(items) != 1 or items[0]['name'] != 'sb-ddgqoypogfcrkgceykzx-auth-token':
-            raise ValueError
-        session = json.loads(items[0]['value'])
+        cookies, origins = state.get('cookies', []), state.get('origins', [])
+        if cookies:
+            if origins or len(cookies) > 20:
+                raise ValueError
+            normalized = []
+            for cookie in cookies:
+                if (not re.fullmatch(auth_pattern, cookie['name']) or
+                        cookie['domain'].lstrip('.') not in
+                        ('www.xn--b20bo9bgx6cnga.com', 'xn--b20bo9bgx6cnga.com') or
+                        cookie['path'] != '/' or cookie['sameSite'] not in ('Strict', 'Lax', 'None')):
+                    raise ValueError
+                normalized.append({k: cookie[k] for k in
+                                   ('name', 'value', 'domain', 'path', 'expires',
+                                    'httpOnly', 'secure', 'sameSite')})
+            names = [c['name'] for c in normalized]
+            if len(set(names)) != len(names):
+                raise ValueError
+            if auth_key in names:
+                if len(names) != 1:
+                    raise ValueError
+                value = normalized[0]['value']
+            else:
+                chunks = sorted(normalized, key=lambda c: int(c['name'].rsplit('.', 1)[1]))
+                if any(c['name'] != auth_key + '.' + str(i) for i, c in enumerate(chunks)):
+                    raise ValueError
+                value = ''.join(c['value'] for c in chunks)
+            value = unquote(value)
+            if value.startswith('base64-'):
+                encoded = value[7:]
+                value = base64.urlsafe_b64decode(encoded + '=' * (-len(encoded) % 4)).decode()
+            result = {'cookies': normalized, 'origins': []}
+        else:
+            if len(origins) != 1 or origins[0]['origin'] != ORIGIN:
+                raise ValueError
+            items = origins[0]['localStorage']
+            if len(items) != 1 or items[0]['name'] != auth_key:
+                raise ValueError
+            value = items[0]['value']
+            result = {'cookies': [], 'origins': origins}
+        session = json.loads(value)
         if session['user']['email'].lower() != account.lower():
             raise ValueError
         if not isinstance(session['access_token'], str) or not session['access_token']:
             raise ValueError
         if not isinstance(session['refresh_token'], str) or not session['refresh_token']:
             raise ValueError
-        return {'cookies': [], 'origins': origins}
-    except (ValueError, KeyError, TypeError, AttributeError):
+        return result
+    except (ValueError, KeyError, TypeError, AttributeError, UnicodeError):
         raise TaskError('등록한 해피대낙 세션 형식 또는 계정이 다릅니다. 다시 복사해 등록하세요.', False) from None
 
 
