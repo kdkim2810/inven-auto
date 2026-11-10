@@ -8,7 +8,12 @@ from zoneinfo import ZoneInfo
 
 
 def seconds_until_retry(result, current):
-    if result.get('status') != 'failed' or not result.get('retryable') or result.get('check_only'):
+    if not isinstance(result, dict):
+        return None
+    eligible = result.get('status') == 'failed' or (
+        result.get('status') == 'review_unknown' and result.get('review_confirmed') and
+        result.get('retry_kind') == 'points_only')
+    if not eligible or not result.get('retryable') or result.get('check_only'):
         return None
     if result.get('date') != current.astimezone(ZoneInfo('Asia/Seoul')).date().isoformat():
         return None
@@ -36,7 +41,7 @@ def main():
         return
     if delay is None:
         return
-    print('후기 로그인 실패: 실패 시각으로부터 1시간 후 1회 재시도 대기', flush=True)
+    print('후기 작업 확인 필요: 실패 시각으로부터 1시간 후 1회 재확인 대기', flush=True)
     time.sleep(delay)
     with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
         f.write('retry=true\n')

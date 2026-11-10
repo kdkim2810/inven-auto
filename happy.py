@@ -216,6 +216,27 @@ def balance(page, account):
     return int(match.group(1).replace(',', ''))
 
 
+def verify_points(page, account, before):
+    """Re-read fresh profile pages; a delayed credit must not trigger another post."""
+    after = None
+    errors = 0
+    for delay in (0, 2000, 5000, 10000):
+        if delay:
+            page.wait_for_timeout(delay)
+        try:
+            after = balance(page, account)
+            if after - before == 50:
+                return {'balance': after, 'after': after, 'point_delta': 50,
+                        'points_status': '50P 증가 확인', 'points_confirmed': True}
+        except Exception:
+            errors += 1
+    return {'balance': after, 'after': after,
+            'point_delta': after - before if after is not None else None,
+            'points_status': ('조회 실패' if after is None else
+                              '아직 반영되지 않음' if after == before else '예상 증가액과 다름'),
+            'points_confirmed': False, 'point_read_errors': errors}
+
+
 def execute(check_only=False):
     account = os.getenv('HAPPY_GOOGLE_EMAIL', '').strip()
     password = os.getenv('HAPPY_GOOGLE_PASSWORD', '')
@@ -223,79 +244,149 @@ def execute(check_only=False):
         return {'status': 'setup_required', 'detail': '구글 계정 Secrets 등록 대기', 'retryable': False}
     data = load_state(password, account)
     if not data.get('storage') and os.getenv('HAPPY_ALLOW_GOOGLE_LOGIN') != 'true':
-        return {'status': 'setup_required', 'detail': '초기 해피대낙 세션 등록 필요. GitHub의 구글 로그인은 보안 거부로 중단.', 'retryable': False}
+        return {'status': 'setup_required', 'detail': '초기 해피대낙 세션 등록 필요', 'retryable': False}
     day = now().date().isoformat()
-    if not check_only and data.get('day') == day and data.get('review_status') in ('success', 'pending'):
-        return {'status': 'already_done' if data['review_status'] == 'success' else 'review_unknown',
-                'detail': '오늘 처리 기록이 있어 재등록하지 않았습니다.', 'retryable': False}
+    result = {'login_status': '미확인', 'review_status': '미시도',
+              'points_status': '미확인', 'before': None, 'after': None,
+              'balance': None, 'point_delta': None, 'points_confirmed': False,
+              'review_text': TEXT, 'stage': '로그인 세션 확인', 'retryable': False}
+    submitted = False
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(storage_state=data.get('storage'), locale='en-US', timezone_id='Asia/Seoul')
         page = context.new_page()
         page.set_default_timeout(15000)
+
+        def persist():
+            state = context.storage_state()
+            state['origins'] = [s for s in state['origins'] if s['origin'] == ORIGIN]
+            state['cookies'] = [s for s in state['cookies'] if s['domain'].lstrip('.') in
+                                ('www.xn--b20bo9bgx6cnga.com', 'xn--b20bo9bgx6cnga.com')]
+            data['storage'] = state
+            save_state(data, password, account)
+
         try:
             page.goto(PROFILE, wait_until='domcontentloaded')
             try:
                 page.get_by_role('button', name='로그아웃', exact=True).wait_for(timeout=15000)
             except Exception:
                 if os.getenv('HAPPY_ALLOW_GOOGLE_LOGIN') != 'true':
-                    raise TaskError('저장된 해피대낙 세션이 만료되거나 거부되었습니다. 직접 재등록 필요.', False) from None
+                    raise TaskError('세션이 만료되거나 거부되었습니다. 세션 재등록 필요.', False) from None
                 google_login(page, account, password)
+            result['stage'] = '계정·포인트 조회'
             before = balance(page, account)
-            def persist():
-                state = context.storage_state()
-                # Only the target site's session; never save broad Google account cookies.
-                state['origins'] = [s for s in state['origins'] if s['origin'] == ORIGIN]
-                state['cookies'] = [s for s in state['cookies'] if s['domain'].lstrip('.') == 'www.xn--b20bo9bgx6cnga.com' or s['domain'].lstrip('.') == 'xn--b20bo9bgx6cnga.com']
-                data['storage'] = state
-                save_state(data, password, account)
+            result.update(login_status='성공', before=before, balance=before)
             persist()
-            # Close Chromium completely, relaunch and verify restored target-site session.
             state = data['storage']
             browser.close()
             browser = p.chromium.launch(headless=True)
             context = browser.new_context(storage_state=state, locale='en-US', timezone_id='Asia/Seoul')
             page = context.new_page()
             page.set_default_timeout(15000)
-            if balance(page, account) != before:
-                raise TaskError('브라우저 재시작 후 잔액이 바뀌어 확인이 필요합니다.')
+            result['stage'] = '브라우저 재시작 후 계정 확인'
+            before = balance(page, account)
+            result.update(before=before, balance=before)
             if check_only:
                 persist()
-                return {'status': 'checked', 'detail': '로그인 및 브라우저 종료·재실행 후 세션 복원 확인', 'balance': before, 'retryable': False}
+                return {**result, 'status': 'checked', 'review_status': '미실행 (로그인 점검)',
+                        'points_status': '미실행 (로그인 점검)', 'after': before,
+                        'detail': '로그인 및 브라우저 종료·재실행 후 세션 복원 확인'}
+            previous = data.get('review_status') if data.get('day') == day else None
+            if previous in ('success', 'pending'):
+                saved = data.get('review_result', {})
+                result.update({k: saved.get(k) for k in ('before', 'after', 'point_delta', 'points_confirmed')})
+                result.update(balance=before, review_status='기존 등록 성공' if previous == 'success' else
+                              '기존 등록 성공' if data.get('review_confirmed') else '이전 요청 결과 불명',
+                              points_status=saved.get('points_status', '이전 적립 내역 미확인'),
+                              status='already_done' if previous == 'success' else 'review_unknown',
+                              detail='오늘 처리 기록이 있어 재등록하지 않았습니다.')
+                if previous == 'pending' and data.get('review_confirmed') and result['before'] is not None:
+                    result['stage'] = '기존 등록의 포인트 재확인'
+                    result.update(verify_points(page, account, result['before']))
+                    if result['points_confirmed']:
+                        result.update(status='success', detail='기존 후기 등록 건의 지연 적립 50P 확인')
+                        data['review_status'] = 'success'
+                data['review_result'] = result.copy()
+                persist()
+                return result
+            result['stage'] = '리뷰 작성 화면'
             page.goto(ORIGIN + '/review/', wait_until='domcontentloaded')
             page.get_by_role('button', name='리뷰 작성하기', exact=True).click()
             page.get_by_role('textbox', name='리뷰 내용', exact=True).fill(TEXT)
             assert len(TEXT) == 10
-            # Persist before submitting: a timeout must never cause duplicate public posts.
-            data.update(day=day, review_status='pending')
+            # Save before the click: uncertain requests must never cause a duplicate post.
+            result.update(review_status='등록 요청 결과 확인 중', stage='리뷰 등록 요청')
+            data.update(day=day, review_status='pending', review_confirmed=False,
+                        review_result=result.copy())
             persist()
+            submitted = True
             page.get_by_role('button', name='작성완료', exact=True).click()
+            result['stage'] = '리뷰 등록 완료 응답'
             try:
                 page.get_by_text('리뷰가 성공적으로 작성되었습니다!', exact=True).wait_for(timeout=30000)
-                after = balance(page, account)
-                if after == before:
-                    page.wait_for_timeout(3000)
-                    after = balance(page, account)
-                if after - before != 50:
-                    return {'status': 'review_unknown', 'detail': '후기 등록 성공, 50P 잔액 증가 미확인. 중복 방지를 위해 재등록 안 함.', 'before': before, 'balance': after, 'retryable': False}
-                data['review_status'] = 'success'
-                persist()
-                return {'status': 'success', 'detail': '후기 등록 및 50P 잔액 증가 확인', 'before': before, 'balance': after, 'retryable': False}
             except Exception:
-                return {'status': 'review_unknown', 'detail': '등록 요청 이후 결과 불명. 중복 방지를 위해 자동 재등록 중단.', 'retryable': False}
+                result['review_status'] = '등록 결과 불명'
+            else:
+                result['review_status'] = '등록 성공'
+                data['review_confirmed'] = True
+                data['review_result'] = result.copy()
+                persist()
+            result['stage'] = '작성 후 포인트 재조회'
+            result.update(verify_points(page, account, before))
+            if data.get('review_confirmed') and result['points_confirmed']:
+                result.update(status='success', detail='후기 등록과 50P 증가를 모두 확인했습니다.')
+                data['review_status'] = 'success'
+            else:
+                result.update(status='review_unknown', detail='등록 여부와 포인트 확인 결과를 확인하세요. 중복 방지를 위해 재등록하지 않습니다.')
+            result['review_confirmed'] = bool(data.get('review_confirmed'))
+            if result['status'] == 'review_unknown' and result['review_confirmed']:
+                result.update(retryable=True, retry_kind='points_only')
+            data['review_result'] = result.copy()
+            persist()
+            return result
+        except Exception as exc:
+            uncertain = submitted or (data.get('day') == day and data.get('review_status') == 'pending')
+            detail = str(exc) if isinstance(exc, TaskError) else '화면 처리·통신 또는 상태 저장 실패. 원본 오류는 비밀값 보호를 위해 생략했습니다.'
+            result.update(status='review_unknown' if uncertain else 'failed', detail=detail,
+                          retryable=False if uncertain else getattr(exc, 'retryable', True))
+            if submitted and result['review_status'] == '등록 요청 결과 확인 중':
+                result['review_status'] = '등록 결과 불명'
+            return result
         finally:
-            browser.close()
+            try:
+                browser.close()
+            except Exception:
+                pass
 
 
 def report(result):
-    labels = {'success': '성공', 'checked': '로그인 점검 성공', 'already_done': '오늘 처리 완료',
-              'setup_required': '설정 대기', 'review_unknown': '확인 필요', 'failed': '실패'}
-    return ('\n#### 해피대낙 후기\n\n| 항목 | 결과 |\n|---|---|\n'
-            '| 상태 | ' + labels[result['status']] + ' |\n'
-            '| 내용 | ' + result['detail'] + ' |\n'
-            '| 보유 포인트 | ' + str(result.get('balance', '미확인')) + ' |\n'
-            '| 재시도 | ' + ('실패 시점으로부터 1시간 후 1회 예정' if result.get('retryable') else '없음') + ' |\n')
+    labels = {'success': '✅ 성공', 'checked': '✅ 로그인 점검 성공', 'already_done': '✅ 오늘 처리 완료',
+              'setup_required': '⏸ 설정 대기', 'review_unknown': '⚠️ 확인 필요', 'failed': '❌ 실패'}
+    def points(value):
+        return f'{value:,}P' if isinstance(value, int) else '미확인'
+    def cell(value):
+        return str(value).replace('|', '\\|').replace('\n', ' ')
+    delta = result.get('point_delta')
+    change = f'{delta:+,}P' if isinstance(delta, int) else '미확인'
+    rows = [
+        ('결과', labels.get(result.get('status'), '⚠️ 결과 불명')),
+        ('로그인', result.get('login_status', '미확인')),
+        ('리뷰 등록', result.get('review_status', '미시도')),
+        ('작성 문구', result.get('review_text', TEXT)),
+        ('작성 전 포인트', points(result.get('before'))),
+        ('작성 후 포인트', points(result.get('after'))),
+        ('포인트 변동', change),
+        ('적립 확인', result.get('points_status', '미확인')),
+        ('현재 보유 포인트', points(result.get('balance'))),
+        ('확인 단계', result.get('stage', '실행 준비')),
+        ('처리 내용', result.get('detail', '결과 확인 필요')),
+        ('재시도', ('1시간 후 포인트만 재확인 (리뷰 재작성 없음)' if result.get('retry_kind') == 'points_only' else
+                   '실패 시점으로부터 1시간 후 1회 예정') if result.get('retryable') else
+         '재등록하지 않음 (중복 방지)' if result.get('status') == 'review_unknown' else '없음'),
+    ]
+    return '\n#### 해피대낙 후기\n\n| 항목 | 결과 |\n|---|---|\n' + ''.join(
+        f'| {cell(name)} | {cell(value)} |\n' for name, value in rows)
 
 
 def main():
@@ -304,17 +395,20 @@ def main():
     parser.add_argument('--append', action='store_true')
     parser.add_argument('--morning', action='store_true')
     parser.add_argument('--notify', action='store_true')
+    parser.add_argument('--retry', action='store_true')
     args = parser.parse_args()
     if args.morning and not 8 <= now().hour < 12:
         return
     if args.append:
         try:
             result = json.loads(RESULT.read_text())
-        except (FileNotFoundError, ValueError):
+            if not isinstance(result, dict) or 'status' not in result:
+                raise ValueError('invalid result')
+        except (OSError, ValueError):
             result = {'status': 'failed', 'detail': '결과 파일 없음: 설치 또는 실행 단계 확인 필요', 'retryable': False}
         with open('notification-report.md', 'a') as f:
             f.write(report(result))
-        if result['status'] in ('failed', 'review_unknown'):
+        if result['status'] in ('failed', 'review_unknown', 'setup_required'):
             title = Path('notification-title.txt')
             title.write_text('[확인 필요] 인벤·해피대낙 | 후기 작업 확인 필요\n')
         return
@@ -325,6 +419,8 @@ def main():
     except Exception:
         # Raw errors can contain OAuth URLs or credentials. Expose a fixed message only.
         result = {'status': 'failed', 'detail': '로그인 또는 화면 처리 실패. 사이트 변경·네트워크·추가 인증 확인 필요.', 'retryable': not args.check}
+    if args.retry:
+        result.update(retryable=False, retry_attempt=True)
     result.update(finished_at=now().isoformat(), date=now().date().isoformat(), check_only=args.check)
     if result.get('retryable'):
         result['retry_at'] = (now() + timedelta(hours=1)).isoformat()
