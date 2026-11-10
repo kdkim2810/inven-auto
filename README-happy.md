@@ -1,3 +1,42 @@
+# 해피대낙 자동 후기 — 현재 상태
+
+GitHub Actions 실제 로그인 검사를 2026-11-10 수행했다. Google이 비밀번호 입력 단계 전 runner 로그인을 보안 확인에서 거부했다.
+실제 세션 재사용과 후기 자동 실행은 아직 검증되지 않았다. 아래 초기 세션 등록이 필요하다.
+
+## 수동 인증을 최소화하는 구성
+
+1. 최초 한 번 사용자 컴퓨터에서 직접 로그인해 **해피대낙 세션만** 암호화한다.
+2. 암호화된 값을 두 저장소의 HAPPY_SESSION_ENCRYPTED Secret에 등록한다.
+3. GitHub 실행은 해피대낙 세션을 복원한다. 사이트가 세션을 갱신하면 갱신된 상태를 암호화 캐시에 보관한다.
+4. 세션이 유효한 동안 Google 로그인 및 2단계 인증을 요청하지 않는다.
+5. 사이트가 세션을 만료·철회하거나 캐시가 지워지면 재등록이 필요할 수 있다. 무기한 유지 보장은 없다.
+
+GitHub의 직접 Google 로그인은 기본 비활성화했다. 알려진 보안 거부를 매일 반복하지 않는다.
+보안 설정 해제, CAPTCHA 풀이, 브라우저 지문 변경이나 인증 우회는 제공하지 않는다.
+
+## 초기 세션 등록 (사용자 컴퓨터에서 한 번)
+
+이 저장소의 Code → Download ZIP으로 내려받아 압축을 푼다. Python 설치가 필요하다.
+그 폴더에서 PowerShell을 열어 실행:
+
+```powershell
+py -m pip install -r requirements.txt
+py -m playwright install chromium
+py seed_session.py
+```
+
+- 터미널에 Google 이메일과 기존 HAPPY_GOOGLE_PASSWORD 값을 입력한다. 비밀번호는 화면에 표시되지 않으며 세션 암호화에만 사용된다.
+- 열린 브라우저에서 사용자가 직접 Google로 해피대낙에 로그인하고 터미널에서 Enter를 누른다.
+- 이 브라우저에서도 Google이 로그인을 거부하면 중단한다. 우회하지 않는다.
+- 생성된 `.private/session-seed.txt`의 내용을 **GitHub에 직접**, HAPPY_SESSION_ENCRYPTED Secret으로 저장한다. 채팅으로 보내지 않는다.
+- 등록 대상: happy-daenak-auto와 inven-auto 모두. 이메일·비밀번호도 두 저장소에서 동일해야 한다.
+- 등록 후 happy-daenak-auto → Actions → Happy review test → check로 세션 복원과 브라우저 종료·재실행을 검증한다.
+- 두 저장소의 캐시는 분리된다. 이후 운영 저장소에서도 복원 검증이 필요하다.
+
+초기 등록 도구는 작성·오프라인 검사 완료, 사용자 컴퓨터에서의 실행과 세션 이전은 아직 미검증이다.
+
+---
+
 # 해피대낙 일일 후기 자동화
 
 비공개 저장소. 후기 문구는 `역시 대낙 GOAT`(공백 포함 10자), 기본 평점 5점.

@@ -53,11 +53,12 @@ def key(password, account):
 
 
 def load_state(password, account):
-    if not CACHE.exists():
+    seed = os.getenv('HAPPY_SESSION_ENCRYPTED', '').strip()
+    if not CACHE.exists() and not seed:
         return {}
     from cryptography.fernet import InvalidToken
     try:
-        return json.loads(key(password, account).decrypt(CACHE.read_bytes()))
+        return json.loads(key(password, account).decrypt(CACHE.read_bytes() if CACHE.exists() else seed.encode()))
     except (InvalidToken, ValueError, KeyError):
         return {}
 
@@ -154,6 +155,8 @@ def execute(check_only=False):
     if not account or not password:
         return {'status': 'setup_required', 'detail': '구글 계정 Secrets 등록 대기', 'retryable': False}
     data = load_state(password, account)
+    if not data.get('storage') and os.getenv('HAPPY_ALLOW_GOOGLE_LOGIN') != 'true':
+        return {'status': 'setup_required', 'detail': '초기 해피대낙 세션 등록 필요. GitHub의 구글 로그인은 보안 거부로 중단.', 'retryable': False}
     day = now().date().isoformat()
     if not check_only and data.get('day') == day and data.get('review_status') in ('success', 'pending'):
         return {'status': 'already_done' if data['review_status'] == 'success' else 'review_unknown',
@@ -169,6 +172,8 @@ def execute(check_only=False):
             try:
                 page.get_by_role('button', name='로그아웃', exact=True).wait_for(timeout=15000)
             except Exception:
+                if os.getenv('HAPPY_ALLOW_GOOGLE_LOGIN') != 'true':
+                    raise TaskError('저장된 해피대낙 세션이 만료되거나 거부되었습니다. 직접 재등록 필요.', False) from None
                 google_login(page, account, password)
             before = balance(page, account)
             def persist():
