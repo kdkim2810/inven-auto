@@ -8,3 +8,6 @@ state*.json
 result.json
 *.png
 *.jpg
+.private/
+happy-result.json
+happy-report.md

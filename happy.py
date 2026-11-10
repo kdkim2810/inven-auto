@@ -1,0 +1,248 @@
+"""해피대낙 후기 작업. 비밀값과 원본 브라우저 오류를 출력하지 않는다."""
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+ORIGIN = 'https://www.xn--b20bo9bgx6cnga.com'
+PROFILE = ORIGIN + '/profile/?tab=profile'
+TEXT = '역시 대낙 GOAT'
+CACHE = Path('.private/session.enc')
+RESULT = Path('happy-result.json')
+KST = ZoneInfo('Asia/Seoul')
+
+
+class TaskError(Exception):
+    pass
+
+
+def now():
+    return datetime.now(KST)
+
+
+def key(password, account):
+    from cryptography.fernet import Fernet
+    raw = hashlib.pbkdf2_hmac('sha256', password.encode(),
+                              ('happy-session-v1:' + account).encode(), 600_000)
+    return Fernet(base64.urlsafe_b64encode(raw))
+
+
+def load_state(password, account):
+    if not CACHE.exists():
+        return {}
+    from cryptography.fernet import InvalidToken
+    try:
+        return json.loads(key(password, account).decrypt(CACHE.read_bytes()))
+    except (InvalidToken, ValueError, KeyError):
+        return {}
+
+
+def save_state(data, password, account):
+    CACHE.parent.mkdir(mode=0o700, exist_ok=True)
+    tmp = CACHE.with_suffix('.tmp')
+    tmp.write_bytes(key(password, account).encrypt(json.dumps(data).encode()))
+    tmp.chmod(0o600)
+    tmp.replace(CACHE)
+
+
+def notify(title, body):
+    if not os.getenv('GH_TOKEN'):
+        return
+    subprocess.run(['gh', 'issue', 'create', '--title', title, '--body', body,
+                    '--assignee', os.environ['GITHUB_REPOSITORY_OWNER']],
+                   capture_output=True, timeout=30, check=True)
+
+
+def close_popups(page):
+    for _ in range(5):
+        close = page.get_by_role('button', name='닫기', exact=True)
+        if not close.count():
+            return
+        close.last.click(timeout=3000)
+
+
+def is_signed_in(page):
+    return (page.url.startswith(ORIGIN + '/') and
+            page.get_by_role('button', name='로그아웃', exact=True).is_visible())
+
+
+def google_login(page, account, password):
+    page.goto(ORIGIN + '/login/', wait_until='domcontentloaded')
+    page.get_by_role('button', name='구글로 로그인하기', exact=True).click()
+    page.locator('input[name="identifier"]').fill(account, timeout=30000)
+    page.get_by_role('button', name=re.compile(r'^(Next|다음)$')).click()
+    page.locator('input[name="Passwd"]').fill(password, timeout=30000)
+    page.get_by_role('button', name=re.compile(r'^(Next|다음)$')).click()
+    deadline = time.monotonic() + 180
+    announced = False
+    announced_numbers = set()
+    while time.monotonic() < deadline:
+        if is_signed_in(page):
+            return
+        body = page.locator('body').inner_text(timeout=5000)
+        if re.search(r'couldn.t sign you in|browser or app may not be secure|로그인할 수 없|안전하지 않을', body, re.I):
+            raise TaskError('구글이 이 실행 환경의 로그인을 거부했습니다. 인증 우회 없이 중단했습니다.')
+        if page.locator('iframe[src*="recaptcha"], iframe[src*="dkaptcha"]').count() or re.search(r'not a robot|로봇이 아닙니다', body, re.I):
+            raise TaskError('CAPTCHA가 나타나 자동 진행을 중단했습니다.')
+        if re.search(r'2-Step Verification|2단계 인증|Check your|기기를 확인', body):
+            if not announced:
+                notify('[인증 필요] 해피대낙 · 3분 이내 구글 승인',
+                       '휴대폰 Google 로그인 알림을 확인하세요. 승인 완료를 감지하면 즉시 진행합니다.\n'
+                       '숫자 선택이 필요한 경우 아래 알림을 확인하세요.\n' + run_url())
+                announced = True
+            numbers = re.findall(r'^\s*(\d{1,2})\s*$', body, re.M)
+            for number in numbers:
+                if number not in announced_numbers:
+                    notify('[구글 인증 숫자] ' + number + ' · 해피대낙',
+                           '이번 로그인 요청의 휴대폰 숫자 선택: **' + number + '**\n' + run_url())
+                    announced_numbers.add(number)
+        # Existing connection consent only; account creation/terms are never accepted here.
+        if 'accounts.google.com/signin/oauth/' in page.url and re.search(r'다시 로그인|signing back in', body, re.I):
+            page.get_by_role('button', name=re.compile(r'^(계속|Continue)$')).click()
+        page.wait_for_timeout(1000)
+    raise TaskError('구글 인증이 3분 안에 완료되지 않았습니다.')
+
+
+def run_url():
+    return ('https://github.com/' + os.getenv('GITHUB_REPOSITORY', '') +
+            '/actions/runs/' + os.getenv('GITHUB_RUN_ID', ''))
+
+
+def balance(page, account):
+    page.goto(PROFILE, wait_until='domcontentloaded')
+    page.get_by_role('button', name='로그아웃', exact=True).wait_for(timeout=30000)
+    close_popups(page)
+    page.get_by_text(account, exact=False).first.wait_for(timeout=10000)
+    text = page.locator('body').inner_text()
+    match = re.search(r'포인트\s*([\d,]+)\s*P', text)
+    if not match:
+        raise TaskError('계정 또는 포인트 잔액을 확인하지 못했습니다.')
+    return int(match.group(1).replace(',', ''))
+
+
+def execute(check_only=False):
+    account = os.getenv('HAPPY_GOOGLE_EMAIL', '').strip()
+    password = os.getenv('HAPPY_GOOGLE_PASSWORD', '')
+    if not account or not password:
+        return {'status': 'setup_required', 'detail': '구글 계정 Secrets 등록 대기', 'retryable': False}
+    data = load_state(password, account)
+    day = now().date().isoformat()
+    if not check_only and data.get('day') == day and data.get('review_status') in ('success', 'pending'):
+        return {'status': 'already_done' if data['review_status'] == 'success' else 'review_unknown',
+                'detail': '오늘 처리 기록이 있어 재등록하지 않았습니다.', 'retryable': False}
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        context = browser.new_context(storage_state=data.get('storage'), locale='en-US', timezone_id='Asia/Seoul')
+        page = context.new_page()
+        page.set_default_timeout(15000)
+        try:
+            page.goto(PROFILE, wait_until='domcontentloaded')
+            try:
+                page.get_by_role('button', name='로그아웃', exact=True).wait_for(timeout=15000)
+            except Exception:
+                google_login(page, account, password)
+            before = balance(page, account)
+            def persist():
+                state = context.storage_state()
+                # Only the target site's session; never save broad Google account cookies.
+                state['origins'] = [s for s in state['origins'] if s['origin'] == ORIGIN]
+                state['cookies'] = [s for s in state['cookies'] if s['domain'].lstrip('.') == 'www.xn--b20bo9bgx6cnga.com' or s['domain'].lstrip('.') == 'xn--b20bo9bgx6cnga.com']
+                data['storage'] = state
+                save_state(data, password, account)
+            persist()
+            # Close Chromium completely, relaunch and verify restored target-site session.
+            state = data['storage']
+            browser.close()
+            browser = p.chromium.launch(headless=True)
+            context = browser.new_context(storage_state=state, locale='en-US', timezone_id='Asia/Seoul')
+            page = context.new_page()
+            page.set_default_timeout(15000)
+            if balance(page, account) != before:
+                raise TaskError('브라우저 재시작 후 잔액이 바뀌어 확인이 필요합니다.')
+            if check_only:
+                persist()
+                return {'status': 'checked', 'detail': '로그인 및 브라우저 종료·재실행 후 세션 복원 확인', 'balance': before, 'retryable': False}
+            page.goto(ORIGIN + '/review/', wait_until='domcontentloaded')
+            page.get_by_role('button', name='리뷰 작성하기', exact=True).click()
+            page.get_by_role('textbox', name='리뷰 내용', exact=True).fill(TEXT)
+            assert len(TEXT) == 10
+            # Persist before submitting: a timeout must never cause duplicate public posts.
+            data.update(day=day, review_status='pending')
+            persist()
+            page.get_by_role('button', name='작성완료', exact=True).click()
+            try:
+                page.get_by_text('리뷰가 성공적으로 작성되었습니다!', exact=True).wait_for(timeout=30000)
+                after = balance(page, account)
+                if after == before:
+                    page.wait_for_timeout(3000)
+                    after = balance(page, account)
+                if after - before != 50:
+                    return {'status': 'review_unknown', 'detail': '후기 등록 성공, 50P 잔액 증가 미확인. 중복 방지를 위해 재등록 안 함.', 'before': before, 'balance': after, 'retryable': False}
+                data['review_status'] = 'success'
+                persist()
+                return {'status': 'success', 'detail': '후기 등록 및 50P 잔액 증가 확인', 'before': before, 'balance': after, 'retryable': False}
+            except Exception:
+                return {'status': 'review_unknown', 'detail': '등록 요청 이후 결과 불명. 중복 방지를 위해 자동 재등록 중단.', 'retryable': False}
+        finally:
+            browser.close()
+
+
+def report(result):
+    labels = {'success': '성공', 'checked': '로그인 점검 성공', 'already_done': '오늘 처리 완료',
+              'setup_required': '설정 대기', 'review_unknown': '확인 필요', 'failed': '실패'}
+    return ('\n#### 해피대낙 후기\n\n| 항목 | 결과 |\n|---|---|\n'
+            '| 상태 | ' + labels[result['status']] + ' |\n'
+            '| 내용 | ' + result['detail'] + ' |\n'
+            '| 보유 포인트 | ' + str(result.get('balance', '미확인')) + ' |\n'
+            '| 재시도 | ' + ('실패 시점으로부터 1시간 후 1회 예정' if result.get('retryable') else '없음') + ' |\n')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--check', action='store_true')
+    parser.add_argument('--append', action='store_true')
+    parser.add_argument('--morning', action='store_true')
+    parser.add_argument('--notify', action='store_true')
+    args = parser.parse_args()
+    if args.morning and not 8 <= now().hour < 12:
+        return
+    if args.append:
+        try:
+            result = json.loads(RESULT.read_text())
+        except (FileNotFoundError, ValueError):
+            result = {'status': 'failed', 'detail': '결과 파일 없음: 설치 또는 실행 단계 확인 필요', 'retryable': False}
+        with open('notification-report.md', 'a') as f:
+            f.write(report(result))
+        if result['status'] in ('failed', 'review_unknown'):
+            title = Path('notification-title.txt')
+            title.write_text('[확인 필요] 인벤·해피대낙 | 후기 작업 확인 필요\n')
+        return
+    try:
+        result = execute(args.check)
+    except TaskError as exc:
+        result = {'status': 'failed', 'detail': str(exc), 'retryable': True}
+    except Exception:
+        # Raw errors can contain OAuth URLs or credentials. Expose a fixed message only.
+        result = {'status': 'failed', 'detail': '로그인 또는 화면 처리 실패. 사이트 변경·네트워크·추가 인증 확인 필요.', 'retryable': True}
+    result.update(finished_at=now().isoformat(), date=now().date().isoformat(), check_only=args.check)
+    if result.get('retryable'):
+        result['retry_at'] = (now() + timedelta(hours=1)).isoformat()
+    RESULT.write_text(json.dumps(result, ensure_ascii=False, indent=2))
+    Path('happy-report.md').write_text(report(result))
+    print(report(result))
+    if args.notify:
+        notify('[해피대낙] ' + result['status'] + ' · 실행 결과', report(result) + '\n' + run_url())
+    if result['status'] in ('failed', 'review_unknown'):
+        raise SystemExit(1)
+
+
+if __name__ == '__main__':
+    main()

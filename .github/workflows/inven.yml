@@ -21,7 +21,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 22
     permissions:
       contents: read
       issues: write
@@ -58,6 +58,29 @@ jobs:
             notify_success_test) python reporting.py --simulate-success ;;
             *) exit 2 ;;
           esac
+      - name: Restore encrypted Happy session
+        if: ${{ !startsWith(inputs.mode, 'notify_') }}
+        uses: actions/cache/restore@v4
+        with:
+          path: .private/session.enc
+          key: happy-session-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: happy-session-v1-
+      - name: Happy morning review
+        if: ${{ always() && !cancelled() && (inputs.mode == 'full' || inputs.mode == 'free') && steps.install.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          HAPPY_GOOGLE_EMAIL: ${{ secrets.HAPPY_GOOGLE_EMAIL }}
+          HAPPY_GOOGLE_PASSWORD: ${{ secrets.HAPPY_GOOGLE_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install -r happy-requirements.txt
+          python happy.py --morning
+      - name: Save encrypted Happy session
+        if: ${{ always() && !cancelled() && hashFiles('.private/session.enc') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .private/session.enc
+          key: happy-session-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Prepare result report
         if: ${{ always() && !cancelled() }}
         env:
@@ -81,6 +104,9 @@ jobs:
         run: |
           python -m pip install google-auth requests || true
           python wow_backup_report.py || printf '\n#### 오늘 와우 백업\n\n- 확인 불가 (점검 프로그램 오류)\n' >> notification-report.md
+      - name: Append Happy result
+        if: ${{ always() && !cancelled() && (inputs.mode == 'full' || inputs.mode == 'free') }}
+        run: python happy.py --morning --append
       - name: Notify result by assigned issue
         if: ${{ always() && !cancelled() }}
         env:
@@ -98,6 +124,7 @@ jobs:
           name: inven-result-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             result.json
+            happy-result.json
             notification-report.md
             notification-title.txt
           if-no-files-found: ignore
