@@ -64,16 +64,6 @@ Secrets가 없으면 로그인하지 않고 `설정 대기`로 보고한다. 채
 
 비밀번호 값은 ChatGPT 보안 로그인 입력창에서 가져올 수 없다. 사용자가 직접 GitHub에 등록해야 한다.
 
-## 첫 실행
-
-1. 위 Secrets를 두 저장소에 등록한다.
-2. 이 저장소의 Actions → Happy review test → Run workflow → check.
-3. Google 휴대폰 승인 알림이 오면 3분 안에 승인. 숫자 선택이 필요하면 GitHub 담당자 지정 Issue 알림에 숫자만 전달한다.
-4. 승인 완료 시 즉시 진행한다. 로그인 후 실제 Chromium 프로세스를 종료하고 새 프로세스에 대상 사이트 세션을 복원하여 계정·잔액을 다시 확인한다. check는 후기를 작성하지 않는다.
-5. 운영 저장소는 별도 캐시이므로 첫 오전 실행에 한 번 더 Google 인증이 필요할 수 있다.
-
-GitHub Actions 브라우저 화면이 사용자의 PC에서 자동으로 열리지는 않는다. 휴대폰의 Google 알림과 GitHub의 인증 숫자 알림으로 승인한다. 2단계 인증 해제, CAPTCHA 자동 풀이, 브라우저 탐지 우회는 하지 않는다. Google이 runner 로그인을 거부하면 중단한다.
-
 ## 세션 및 중복 방지
 
 - 대상 해피대낙 사이트의 쿠키·localStorage만 저장한다. Google 계정 전체 세션은 저장하지 않는다.
@@ -86,7 +76,7 @@ GitHub Actions 브라우저 화면이 사용자의 PC에서 자동으로 열리�
 ## 확인 범위
 
 클라우드 브라우저에서 Google 로그인·후기 등록·50P 적립은 확인했다.
-GitHub runner에서의 실 로그인/세션 재사용/휴대폰 승인은 Secrets 등록 후 check로 검증해야 한다.
+GitHub runner의 직접 Google 로그인은 실제 보안 거부를 확인했다. 초기 세션 등록 후 해피대낙 세션 복원 및 재사용은 check로 검증해야 한다.
 오프라인 검사는 암호화, 당일 중복 방지, 문구 길이, 재시도 시간 계산 등을 검증한다. 실제 Google 페이지 흐름은 UI 변경에 따라 수정이 필요할 수 있다.
 
 검사: `python -m unittest discover -s tests -v`
