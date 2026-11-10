@@ -20,7 +20,25 @@ KST = ZoneInfo('Asia/Seoul')
 
 
 class TaskError(Exception):
-    pass
+    def __init__(self, message, retryable=True):
+        super().__init__(message)
+        self.retryable = retryable
+
+
+def login_failure(page):
+    try:
+        body = page.locator('body').inner_text(timeout=5000)
+    except Exception:
+        return TaskError('구글 로그인 페이지 응답을 확인하지 못했습니다.')
+    if re.search(r"couldn.t sign you in|browser or app may not be secure|로그인할 수 없|안전하지 않을", body, re.I):
+        return TaskError('구글이 GitHub 실행 환경의 로그인을 거부했습니다. 브라우저 보안 확인에서 중단.', False)
+    if re.search(r'wrong password|비밀번호가 틀|incorrect password', body, re.I):
+        return TaskError('구글 비밀번호 확인 실패. Secrets 값을 점검하세요.', False)
+    if re.search(r'couldn.t find your|계정을 찾을 수', body, re.I):
+        return TaskError('구글 계정을 찾지 못했습니다. 이메일 설정 확인 필요.', False)
+    if page.locator('iframe[src*="recaptcha"], iframe[src*="dkaptcha"]').count() or re.search(r'not a robot|로봇이 아닙니다', body, re.I):
+        return TaskError('구글 CAPTCHA가 나타났습니다. 자동 로그인을 중단했습니다.', False)
+    return TaskError('구글 비밀번호 입력 단계에 도달하지 못했습니다. 로그인 화면 변경 또는 추가 인증 확인 필요.')
 
 
 def now():
@@ -78,7 +96,10 @@ def google_login(page, account, password):
     page.get_by_role('button', name='구글로 로그인하기', exact=True).click()
     page.locator('input[name="identifier"]').fill(account, timeout=30000)
     page.get_by_role('button', name=re.compile(r'^(Next|다음)$')).click()
-    page.locator('input[name="Passwd"]').fill(password, timeout=30000)
+    try:
+        page.locator('input[name="Passwd"]').fill(password, timeout=30000)
+    except Exception:
+        raise login_failure(page) from None
     page.get_by_role('button', name=re.compile(r'^(Next|다음)$')).click()
     deadline = time.monotonic() + 180
     announced = False
@@ -88,9 +109,9 @@ def google_login(page, account, password):
             return
         body = page.locator('body').inner_text(timeout=5000)
         if re.search(r'couldn.t sign you in|browser or app may not be secure|로그인할 수 없|안전하지 않을', body, re.I):
-            raise TaskError('구글이 이 실행 환경의 로그인을 거부했습니다. 인증 우회 없이 중단했습니다.')
+            raise TaskError('구글이 이 실행 환경의 로그인을 거부했습니다. 인증 우회 없이 중단했습니다.', False)
         if page.locator('iframe[src*="recaptcha"], iframe[src*="dkaptcha"]').count() or re.search(r'not a robot|로봇이 아닙니다', body, re.I):
-            raise TaskError('CAPTCHA가 나타나 자동 진행을 중단했습니다.')
+            raise TaskError('CAPTCHA가 나타나 자동 진행을 중단했습니다.', False)
         if re.search(r'2-Step Verification|2단계 인증|Check your|기기를 확인', body):
             if not announced:
                 notify('[인증 필요] 해피대낙 · 3분 이내 구글 승인',
@@ -228,7 +249,7 @@ def main():
     try:
         result = execute(args.check)
     except TaskError as exc:
-        result = {'status': 'failed', 'detail': str(exc), 'retryable': True}
+        result = {'status': 'failed', 'detail': str(exc), 'retryable': exc.retryable and not args.check}
     except Exception:
         # Raw errors can contain OAuth URLs or credentials. Expose a fixed message only.
         result = {'status': 'failed', 'detail': '로그인 또는 화면 처리 실패. 사이트 변경·네트워크·추가 인증 확인 필요.', 'retryable': True}
