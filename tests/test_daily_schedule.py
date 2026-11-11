@@ -1,0 +1,145 @@
+from datetime import datetime, timedelta
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import daily_schedule as daily
+
+
+def at(hour, minute=0, day=11):
+    return datetime(2026, 11, day, hour, minute, tzinfo=daily.KST)
+
+
+class DailyScheduleTests(unittest.TestCase):
+    def new_state(self):
+        action, state = daily.decide({}, at(8))
+        self.assertEqual(action, 'run')
+        return state
+
+    def acknowledged(self, state, result, current):
+        state = daily.finish(state, result, current)
+        state['notice'] = None
+        return state
+
+    def test_success_runs_once_and_all_later_calls_are_idle(self):
+        state = self.acknowledged(self.new_state(), {'status': 'completed'}, at(8, 3))
+        for hour in range(9, 24):
+            self.assertEqual(daily.decide(state, at(hour))[0], 'idle')
+        self.assertEqual(daily.decide(state, at(7, day=12))[0], 'idle')
+
+    def test_failure_then_failure_then_recovery_mails_only_twice(self):
+        state = daily.finish(self.new_state(), {'status': 'stopped', 'failure': {}}, at(8, 3))
+        self.assertEqual(state['notice'], 'initial')
+        state['notice'] = None
+        self.assertEqual(daily.decide(state, at(8, 7))[0], 'idle')
+        self.assertEqual(daily.decide(state, at(9, 7))[0], 'run')
+        state = daily.finish(state, {'status': 'stopped'}, at(9, 10))
+        self.assertIsNone(state['notice'])
+        self.assertEqual(daily.decide(state, at(10, 7))[0], 'run')
+        state = daily.finish(state, {'status': 'completed'}, at(10, 10))
+        self.assertEqual(state['notice'], 'recovered')
+        self.assertEqual(state['attempts'], 3)
+        state['notice'] = None
+        self.assertEqual(daily.decide(state, at(11, 7))[0], 'idle')
+
+    def test_first_failure_mail_delivery_retries_without_logging_in(self):
+        state = daily.finish(self.new_state(), {'status': 'stopped'}, at(8, 3))
+        self.assertEqual(daily.decide(state, at(9, 7))[0], 'notify')
+
+    def test_monthly_maintenance_remains_retryable(self):
+        state = self.acknowledged(self.new_state(), {'status': 'stopped', 'failure': {'code': 'SITE_MAINTENANCE'}}, at(8, 3))
+        self.assertEqual(daily.decide(state, at(11, 7))[0], 'run')
+
+    def test_next_day_resets_at_8_and_before_8_is_previous_cycle(self):
+        state = self.acknowledged(self.new_state(), {'status': 'completed'}, at(8, 3))
+        action, state = daily.decide(state, at(8, day=12))
+        self.assertEqual(action, 'run')
+        self.assertEqual(state['cycle'], '2026-11-12')
+        self.assertEqual(state['attempts'], 0)
+        self.assertEqual(daily.decide({}, at(7))[0], 'idle')
+
+    def test_failed_cycle_can_retry_over_midnight(self):
+        state = self.acknowledged(self.new_state(), {'status': 'stopped'}, at(23, 10))
+        self.assertEqual(daily.decide(state, at(0, 7, day=12))[0], 'run')
+        self.assertEqual(daily.cycle_at(at(0, day=12)), '2026-11-11')
+
+    def test_migration_does_not_repeat_todays_success(self):
+        state = daily.bootstrap({'status': 'completed', 'started_at': at(8).isoformat()}, at(16))
+        self.assertEqual(daily.decide(state, at(16))[0], 'idle')
+        self.assertEqual(daily.bootstrap({'status': 'completed', 'is_simulation': True}, at(16)), {})
+        self.assertEqual(daily.bootstrap({'status': 'completed', 'started_at': at(8, day=10).isoformat()}, at(16)), {})
+
+    def test_legacy_evening_dispatch_never_logs_in_or_mails(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
+                patch.dict(os.environ, {'GITHUB_OUTPUT': 'outputs', 'GITHUB_EVENT_NAME': 'workflow_dispatch', 'RUN_MODE': 'full', 'FORCE_RUN': 'false'}), \
+                patch('sys.argv', ['daily_schedule.py', 'gate']), \
+                patch.object(daily, 'load_previous', return_value={}), patch.object(daily, 'now', return_value=at(20)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            daily.main()
+            self.assertIn('run=false', Path('outputs').read_text())
+            self.assertIn('notify_only=false', Path('outputs').read_text())
+
+    def test_recovery_subject_and_retry_failure_suppression(self):
+        for success in (False, True):
+            with self.subTest(success=success), tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
+                    patch.dict(os.environ, {'GITHUB_OUTPUT': 'outputs'}), \
+                    patch('sys.argv', ['daily_schedule.py', 'finish']), patch.object(daily, 'now', return_value=at(10, 10)):
+                state = self.acknowledged(self.new_state(), {'status': 'stopped'}, at(8, 3))
+                Path('daily-state.json').write_text(json.dumps(state))
+                Path('daily-plan.json').write_text(json.dumps({'managed': True, 'action': 'run'}))
+                Path('result.json').write_text(json.dumps({'status': 'completed' if success else 'stopped'}))
+                Path('notification-title.txt').write_text('[성공] 인벤')
+                Path('notification-report.md').write_text('기존 보고서\n')
+                daily.main()
+                self.assertIn('notify=' + str(success).lower(), Path('outputs').read_text())
+                if success:
+                    self.assertIn('[복구 성공]', Path('notification-title.txt').read_text())
+
+    def test_duplicate_mail_is_not_sent_if_previous_upload_failed(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
+                patch('sys.argv', ['daily_schedule.py', 'notify']), \
+                patch.object(daily, 'gh', return_value=json.dumps([{'body':'<!-- inven-daily-2026-11-11-initial -->'}])) as gh:
+            Path('daily-plan.json').write_text(json.dumps({'managed': True}))
+            Path('daily-state.json').write_text(json.dumps({'cycle':'2026-11-11','notice':'initial'}))
+            daily.main()
+            self.assertEqual(gh.call_count, 1)
+            self.assertIsNone(json.loads(Path('daily-state.json').read_text())['notice'])
+
+    def test_latest_persisted_state_is_restored_without_browser_or_login(self):
+        state = self.acknowledged(self.new_state(), {'status': 'completed'}, at(8, 3))
+        artifact = {'expired': False, 'created_at': '2026-11-11T00:00:00Z',
+                    'workflow_run': {'id': 123, 'head_branch': 'main'}}
+        def gh(*args):
+            if args[0] == 'api':
+                return json.dumps({'artifacts': [artifact]})
+            folder = Path('.daily-previous')
+            folder.mkdir()
+            (folder / 'daily-state.json').write_text(json.dumps(state))
+            return ''
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
+                patch.dict(os.environ, {'GITHUB_REPOSITORY': 'owner/repo'}), \
+                patch.object(daily, 'gh', side_effect=gh):
+            restored = daily.load_previous(at(20))
+            self.assertEqual(daily.decide(restored, at(20))[0], 'idle')
+
+    def test_notification_failure_keeps_pending_notice(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
+                patch.dict(os.environ, {'GITHUB_REPOSITORY_OWNER':'owner'}), \
+                patch('sys.argv', ['daily_schedule.py', 'notify']), \
+                patch.object(daily, 'gh', side_effect=['[]', RuntimeError('delivery failed')]):
+            Path('daily-plan.json').write_text(json.dumps({'managed': True}))
+            Path('daily-state.json').write_text(json.dumps({'cycle':'2026-11-11','notice':'initial'}))
+            Path('notification-report.md').write_text('실패 보고서')
+            Path('notification-title.txt').write_text('실패 알림')
+            with self.assertRaises(RuntimeError):
+                daily.main()
+            self.assertEqual(json.loads(Path('daily-state.json').read_text())['notice'], 'initial')
+
+
+if __name__ == '__main__':
+    unittest.main()

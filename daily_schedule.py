@@ -1,0 +1,179 @@
+"""Persist daily attempt state; mail once initially and once after recovery."""
+import argparse
+from datetime import datetime, timedelta
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+from zoneinfo import ZoneInfo
+
+KST = ZoneInfo('Asia/Seoul')
+STATE = Path('daily-state.json')
+PLAN = Path('daily-plan.json')
+ARTIFACT = 'inven-daily-state'
+
+
+def now():
+    return datetime.now(KST)
+
+
+def cycle_at(current):
+    current = current.astimezone(KST)
+    return (current.date() - timedelta(days=current.hour < 8)).isoformat()
+
+
+def decide(state, current):
+    cycle = cycle_at(current)
+    if not state or state.get('cycle') != cycle:
+        if current.astimezone(KST).hour < 8:
+            return 'idle', state
+        state = {'cycle': cycle, 'attempts': 0, 'status': 'pending', 'notice': None}
+    if state.get('notice'):
+        return 'notify', state
+    if state.get('status') == 'completed':
+        return 'idle', state
+    if state.get('last_attempt_at'):
+        last = datetime.fromisoformat(state['last_attempt_at'])
+        # Retry on the next hourly slot; avoid missing it due to runner seconds.
+        due = last.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        if current < due:
+            return 'idle', state
+    return 'run', state
+
+
+def finish(state, result, current):
+    state = dict(state)
+    first = state['attempts'] == 0
+    state['attempts'] += 1
+    state['last_attempt_at'] = current.isoformat()
+    success = isinstance(result, dict) and result.get('status') == 'completed' and not result.get('failure')
+    state['status'] = 'completed' if success else 'pending'
+    state['notice'] = 'initial' if first else 'recovered' if success else None
+    return state
+
+
+def gh(*args):
+    return subprocess.run(['gh', *args], check=True, capture_output=True, text=True, timeout=60).stdout
+
+
+def bootstrap(result, current):
+    if not isinstance(result, dict) or result.get('is_simulation'):
+        return {}
+    try:
+        stamp = datetime.fromisoformat(result['started_at'])
+        if stamp.tzinfo is None or cycle_at(stamp) != cycle_at(current):
+            return {}
+    except (KeyError, ValueError, TypeError):
+        return {}
+    state = {'cycle': cycle_at(current), 'attempts': 0, 'notice': None}
+    state = finish(state, result, stamp)
+    state['notice'] = None  # The old workflow already mailed this result.
+    return state
+
+
+def load_previous(current):
+    repo = os.environ['GITHUB_REPOSITORY']
+    payload = json.loads(gh('api', f'repos/{repo}/actions/artifacts?name={ARTIFACT}&per_page=20'))
+    candidates = [a for a in payload['artifacts'] if not a['expired'] and
+                  a.get('workflow_run', {}).get('head_branch') == 'main']
+    folder = Path('.daily-previous')
+    if candidates:
+        artifact = max(candidates, key=lambda a: a['created_at'])
+        gh('run', 'download', str(artifact['workflow_run']['id']), '--name', ARTIFACT, '--dir', str(folder))
+        state = json.loads((folder / STATE.name).read_text())
+        if not isinstance(state, dict) or (state and not {'cycle', 'attempts', 'status', 'notice'} <= state.keys()):
+            raise ValueError('Invalid daily state; stop rather than repeat a completed run')
+        if state.get('notice'):
+            for name in ('notification-report.md', 'notification-title.txt'):
+                shutil.copyfile(folder / name, name)
+        return state
+    # Migrate an existing deployment without replaying today's completed work.
+    runs = json.loads(gh('api', f'repos/{repo}/actions/workflows/inven.yml/runs?branch=main&per_page=20'))
+    for run in runs['workflow_runs']:
+        if (run['status'] != 'completed' or str(run['id']) == os.getenv('GITHUB_RUN_ID') or
+                not run.get('display_title', '').endswith((' · full', ' · free'))):
+            continue
+        artifacts = json.loads(gh('api', f'repos/{repo}/actions/runs/{run["id"]}/artifacts'))['artifacts']
+        matches = [a for a in artifacts if not a['expired'] and a['name'].startswith('inven-result-')]
+        if not matches:
+            continue
+        artifact = max(matches, key=lambda a: a['created_at'])
+        gh('run', 'download', str(run['id']), '--name', artifact['name'], '--dir', str(folder))
+        file = folder / 'result.json'
+        return bootstrap(json.loads(file.read_text()), current) if file.exists() else {}
+    return {}
+
+
+def output(**values):
+    with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
+        for key, value in values.items():
+            stream.write(f'{key}={str(value).lower() if isinstance(value, bool) else value}\n')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('command', choices=['gate', 'finish', 'notify'])
+    args = parser.parse_args()
+    current = now()
+    mode = os.getenv('RUN_MODE', 'full')
+    managed = mode in ('full', 'free') and os.getenv('FORCE_RUN') != 'true'
+    if args.command == 'gate':
+        if not managed:
+            PLAN.write_text(json.dumps({'managed': False, 'action': 'run'}))
+            output(run=True, notify_only=False, managed=False)
+            return
+        state = load_previous(current)
+        action, state = decide(state, current)
+        # The legacy 20:00 external dispatch is only a harmless state check.
+        if os.getenv('GITHUB_EVENT_NAME') == 'workflow_dispatch' and current.hour != 8:
+            action = 'idle'
+        STATE.write_text(json.dumps(state))
+        PLAN.write_text(json.dumps({'managed': True, 'action': action}))
+        output(run=action == 'run', notify_only=action == 'notify', managed=True)
+        print('예약 판단:', action, '| 회차:', state.get('cycle', '08시 대기'))
+        return
+    plan = json.loads(PLAN.read_text())
+    if args.command == 'finish':
+        if not plan['managed']:
+            output(notify=True)
+            return
+        if plan['action'] != 'run':
+            output(notify=plan['action'] == 'notify')
+            return
+        result = json.loads(Path('result.json').read_text())
+        state = finish(json.loads(STATE.read_text()), result, current)
+        STATE.write_text(json.dumps(state))
+        if state['notice'] == 'recovered':
+            suffix = ' · 해피대낙 세션 갱신 필요' if '해피대낙 세션 갱신 필요' in Path('notification-title.txt').read_text() else ''
+            Path('notification-title.txt').write_text(f'[복구 성공] 인벤 출석·마블 | {state["attempts"]}번째 시도 성공{suffix}\n')
+        if state['notice']:
+            with open('notification-report.md', 'a') as stream:
+                stream.write('\n#### 예약 실행\n\n')
+                stream.write(f'- 이번 회차 시도: {state["attempts"]}회\n')
+                stream.write('- 처리 완료. 다음 정규 실행은 오전 8시입니다.\n' if state['status'] == 'completed' else
+                             '- 다음 시간대부터 매시간 재시도합니다. 반복 실패 메일은 보내지 않고 복구 성공 시 한 번 알립니다.\n')
+        output(notify=bool(state['notice']))
+        return
+    if not plan['managed']:
+        gh('issue', 'create', '--title', Path('notification-title.txt').read_text().strip(),
+           '--body-file', 'notification-report.md', '--assignee', os.environ['GITHUB_REPOSITORY_OWNER'])
+        return
+    state = json.loads(STATE.read_text())
+    if not state.get('notice'):
+        return
+    marker = f'<!-- inven-daily-{state["cycle"]}-{state["notice"]} -->'
+    # An upload failure after sending must not cause a duplicate email next hour.
+    matches = json.loads(gh('issue', 'list', '--state', 'all', '--search', f'"inven-daily-{state["cycle"]}-{state["notice"]}" in:body',
+                           '--json', 'body', '--limit', '20'))
+    if not any(marker in issue.get('body', '') for issue in matches):
+        with open('notification-report.md', 'a') as stream:
+            stream.write('\n' + marker + '\n')
+        gh('issue', 'create', '--title', Path('notification-title.txt').read_text().strip(),
+           '--body-file', 'notification-report.md', '--assignee', os.environ['GITHUB_REPOSITORY_OWNER'])
+    state['notice'] = None
+    STATE.write_text(json.dumps(state))
+
+
+if __name__ == '__main__':
+    main()
