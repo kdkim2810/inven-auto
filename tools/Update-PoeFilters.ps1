@@ -34,7 +34,8 @@ try {
     $package = Get-Content -LiteralPath $packagePath -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($package.schema -ne 1 -or $package.bundle_id -notmatch '^[a-f0-9]{64}$' -or
         $package.source_version -notmatch '^[A-Za-z0-9._-]{1,80}$') { throw 'Invalid package metadata.' }
-    $expected = @('KDK_3.filter', 'KDK_4.filter', 'KDK_5.filter', 'coldplay.mp3')
+    $levels = @{ 'Strict.filter' = '3'; 'Very Strict.filter' = '4'; 'Uber Strict.filter' = '5' }
+    $expected = @('Strict.filter', 'Very Strict.filter', 'Uber Strict.filter', 'coldplay.mp3')
     $files = @($package.files)
     if ($files.Count -ne 4) { throw 'Package must contain exactly four files.' }
     $seen = @{}
@@ -51,7 +52,7 @@ try {
         }
         if ($name.EndsWith('.filter')) {
             $text = $utf8.GetString($bytes)
-            $level = $name.Substring(4, 1)
+            $level = $levels[$name]
             if ($text -notmatch ('(?m)^# TYPE:\s+' + $level + '-') -or
                 $text -notmatch ('(?m)^# VERSION:\s+' + [regex]::Escape($package.source_version) + '\s*$') -or
                 ([regex]::Matches($text, '(?m)^(Show|Hide)\b')).Count -lt 100 -or

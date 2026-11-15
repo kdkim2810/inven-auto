@@ -60,7 +60,7 @@ try {
     Write-Host ''
     Write-Host 'Installed. PoE filters update at sign-in and every 15 minutes, without desktop windows.' -ForegroundColor Green
     Write-Host ('Filter folder: ' + $Target)
-    Write-Host 'Choose KDK_3, KDK_4 or KDK_5 in the game. Reload the filter if the game is already running.'
+    Write-Host 'Choose Strict, Very Strict or Uber Strict in the game. Reload the filter if the game is already running.'
     Write-Host 'WoW backup keeps its existing schedule and scripts; it now runs on a separate desktop.'
     Write-Host 'The first PC application result will appear in the daily email after Drive sync.'
 } catch {

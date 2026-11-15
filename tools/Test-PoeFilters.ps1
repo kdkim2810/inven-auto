@@ -13,6 +13,7 @@ try {
     @($source, $target, $install) | ForEach-Object { [IO.Directory]::CreateDirectory($_) | Out-Null }
     $encoding = New-Object Text.UTF8Encoding($false)
     $entries = @()
+    $names = @{ 3 = 'Strict.filter'; 4 = 'Very Strict.filter'; 5 = 'Uber Strict.filter' }
     foreach ($n in @(3, 4, 5)) {
         $text = "# NeverSink`r`n# TYPE: $n-STRICT`r`n# VERSION: 8.21.test`r`n"
         $text += ('Show' + "`r`n" + "`t" + 'BaseType == "Divine Orb"' + "`r`n") * 120
@@ -20,7 +21,7 @@ try {
         $bytes = $encoding.GetBytes($text)
         $hash = [Security.Cryptography.SHA256]::Create()
         try { $sum = ([BitConverter]::ToString($hash.ComputeHash($bytes))).Replace('-', '').ToLowerInvariant() } finally { $hash.Dispose() }
-        $entries += @{ name = "KDK_$n.filter"; sha256 = $sum; content_base64 = [Convert]::ToBase64String($bytes) }
+        $entries += @{ name = $names[$n]; sha256 = $sum; content_base64 = [Convert]::ToBase64String($bytes) }
     }
     $bytes = $encoding.GetBytes('ID3' + ('0' * 500))
     $hash = [Security.Cryptography.SHA256]::Create()
@@ -42,7 +43,7 @@ try {
     $status = Get-Content (Join-Path $source 'pc-status.json') -Raw | ConvertFrom-Json
     if ($status.changed_files -ne 0) { throw 'Unchanged files were replaced.' }
     $original = @{}
-    foreach ($n in @(3, 4, 5)) { $original[$n] = (Get-FileHash (Join-Path $target "KDK_$n.filter")).Hash }
+    foreach ($n in @(3, 4, 5)) { $original[$n] = (Get-FileHash (Join-Path $target $names[$n])).Hash }
     foreach ($item in $entries) {
         if ($item.name.EndsWith('.filter')) {
             $text = $encoding.GetString([Convert]::FromBase64String($item.content_base64)) + "`r`n# Changed fixture`r`n"
@@ -53,22 +54,22 @@ try {
         }
     }
     [IO.File]::WriteAllText($packagePath, ($package | ConvertTo-Json -Depth 8), $encoding)
-    $handle = [IO.File]::Open((Join-Path $target 'KDK_4.filter'), [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    $handle = [IO.File]::Open((Join-Path $target 'Very Strict.filter'), [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     try {
         & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater -ConfigPath $config
         if ($LASTEXITCODE -eq 0) { throw 'Locked destination should fail.' }
     } finally { $handle.Dispose() }
     foreach ($n in @(3, 4, 5)) {
-        if ((Get-FileHash (Join-Path $target "KDK_$n.filter")).Hash -ne $original[$n]) { throw 'Failed batch did not roll back.' }
+        if ((Get-FileHash (Join-Path $target $names[$n])).Hash -ne $original[$n]) { throw 'Failed batch did not roll back.' }
     }
     & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater -ConfigPath $config
     if ($LASTEXITCODE -ne 0) { throw 'Valid replacement failed.' }
-    $before = (Get-FileHash (Join-Path $target 'KDK_3.filter')).Hash
+    $before = (Get-FileHash (Join-Path $target 'Strict.filter')).Hash
     $entries[0].content_base64 = [Convert]::ToBase64String($encoding.GetBytes('corrupted'))
     [IO.File]::WriteAllText($packagePath, ($package | ConvertTo-Json -Depth 8), $encoding)
     & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater -ConfigPath $config
     if ($LASTEXITCODE -eq 0) { throw 'Corrupted package was accepted.' }
-    if ((Get-FileHash (Join-Path $target 'KDK_3.filter')).Hash -ne $before) { throw 'Corrupted package changed a working filter.' }
+    if ((Get-FileHash (Join-Path $target 'Strict.filter')).Hash -ne $before) { throw 'Corrupted package changed a working filter.' }
     $entries[0].name = '..\escape.filter'
     [IO.File]::WriteAllText($packagePath, ($package | ConvertTo-Json -Depth 8), $encoding)
     & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater -ConfigPath $config

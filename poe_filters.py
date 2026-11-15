@@ -9,6 +9,7 @@ import re
 import zipfile
 
 LEVELS = (3, 4, 5)
+FILE_NAMES = {3: "Strict.filter", 4: "Very Strict.filter", 5: "Uber Strict.filter"}
 MAX_FILE = 5_000_000
 SOUND = "coldplay.mp3"
 
@@ -76,13 +77,13 @@ def build(archive, sound, previous=None):
             versions.add(version)
             counts[str(level)] = patched
             fingerprints[str(level)] = rules_hash(data.decode())
-            entries.append({"name": f"KDK_{level}.filter", "sha256": digest(data),
+            entries.append({"name": FILE_NAMES[level], "sha256": digest(data),
                             "content_base64": base64.b64encode(data).decode()})
     if len(versions) != 1:
         raise ValueError("Mixed source versions")
     version = versions.pop()
     audio_hash = digest(sound_data)
-    bundle_id = digest(json.dumps([fingerprints, audio_hash], sort_keys=True).encode())
+    bundle_id = digest(json.dumps([fingerprints, audio_hash, FILE_NAMES], sort_keys=True).encode())
     entries.append({"name": SOUND, "sha256": audio_hash,
                     "content_base64": base64.b64encode(sound_data).decode()})
     stamp = datetime.now(timezone.utc).isoformat()

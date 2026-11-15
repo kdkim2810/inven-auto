@@ -9,7 +9,7 @@
 1. Google Drive가 `C:\WoW_Backup\PoE_Filter\filters-package.json`을 동기화할 때까지 기다린다.
 2. `Install.cmd`, `Install-PoeFilters.ps1`, `Update-PoeFilters.ps1`을 같은 폴더에 놓는다.
 3. `Install.cmd`를 **관리자 권한으로 실행**한다. 설치 때만 안내창이 열린다.
-4. 게임에서 **KDK_3 / KDK_4 / KDK_5** 중 하나를 선택한다.
+4. 게임에서 **Strict / Very Strict / Uber Strict** 중 하나를 선택한다.
 
 설치기는 현재 사용자 소유의 `Run-WowBackup.ps1` 예약 작업이 정확히 하나인지 확인한다. 작업이 실행 중이거나 다른 사용자의 작업이면 멈춘다. 원래 XML을 `C:\WoW_Backup\PoE_AutoUpdate\WoW-task-before-background.xml`에 보관하고, 실행 시각과 기존 백업 스크립트는 그대로 두면서 S4U 비대화형 실행으로 변경한다. 이 방식은 로컬 디스크 백업용이며 네트워크 공유·암호화된 파일에 접근하는 작업에는 쓰지 않는다.
 

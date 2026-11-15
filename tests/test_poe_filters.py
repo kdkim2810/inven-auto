@@ -65,7 +65,7 @@ class FilterPackageTests(unittest.TestCase):
             self.assertEqual(status2['changed_levels'], [])
             self.assertEqual(package['bundle_id'], repeated['bundle_id'])
             self.assertEqual({f['name'] for f in package['files']},
-                             {'KDK_3.filter', 'KDK_4.filter', 'KDK_5.filter', 'coldplay.mp3'})
+                             {'Strict.filter', 'Very Strict.filter', 'Uber Strict.filter', 'coldplay.mp3'})
             for item in package['files']:
                 from poe_filters import digest
                 self.assertEqual(digest(base64.b64decode(item['content_base64'])), item['sha256'])
