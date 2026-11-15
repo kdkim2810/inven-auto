@@ -3,6 +3,10 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+from zoneinfo import ZoneInfo
+import re
+
+LEVEL_NAMES = {3: "Strict", 4: "Very Strict", 5: "Uber Strict"}
 
 FOLDER = "1AyKygeqYiprmuBI8Uadj4payMi9wMrR0"
 
@@ -23,14 +27,37 @@ def describe(cloud, pc, current):
     except (KeyError, TypeError, ValueError):
         return "⚠️ **필터 결과 확인 불가** · 결과 기록이 올바르지 않습니다."
     rows = ["| 항목 | 결과 |", "|---|---|", f"| 클라우드 원본 | 확인 완료 · {version} |"]
-    rows.append("| 준비된 필터 | 3·4·5단계 · 고가 화폐·카드 음악 적용 |")
-    if isinstance(pc, dict) and pc.get("status") == "ok" and pc.get("bundle_id") == cloud["bundle_id"]:
+    rows.append("| 자동 실행 | GitHub 수집 → Drive 전달 → Windows 자동 적용 |")
+    changed = cloud.get("changed")
+    if changed is True:
+        levels = cloud.get("changed_levels", [])
+        names = [name for level, name in LEVEL_NAMES.items() if level in levels]
+        rows.append("| 이번 변경 | " + (", ".join(names) + " 규칙 갱신" if names else "음악 또는 패키지 구성 갱신") + " |")
+        previous = cloud.get("previous_source_version")
+        if isinstance(previous, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,80}", previous) and previous != version:
+            rows.append(f"| 원본 버전 | {previous} → {version} |")
+    elif changed is False:
+        rows.append("| 이번 변경 | 없음 · 기존 필터 유지 |")
+    else:
+        rows.append("| 이번 변경 | 비교 기록 없음 |")
+    rows.append("| 음악 적용 대상 | 네버싱크 고가 화폐·카드 등급 |")
+    try:
+        pc_checked = datetime.fromisoformat(pc["checked_at"])
+        fresh = pc_checked.tzinfo is not None and timedelta(0) <= current - pc_checked <= timedelta(hours=2)
+    except (TypeError, KeyError, ValueError):
+        fresh = False
+    if isinstance(pc, dict) and pc.get("status") == "ok" and pc.get("bundle_id") == cloud["bundle_id"] and fresh:
         rows.append("| PC 파일 | 적용 확인 · 현재 준비본과 일치 |")
-        stamp = str(pc.get("checked_at", ""))[:40].replace("|", "").replace("\n", "")
+        stamp = pc_checked.astimezone(ZoneInfo("Asia/Seoul")).strftime("%m/%d %H:%M (한국)")
         rows.append(f"| PC 마지막 확인 | {stamp} |")
+        count = pc.get("changed_files")
+        if type(count) is int and 0 <= count <= 4:
+            rows.append(f"| PC 최근 교체 | {count}개 파일 |")
         rows.append("| 게임 반영 | 게임 실행 중 교체됐다면 필터 새로고침 필요 |")
     else:
         rows.append("| PC 파일 | 적용 확인 대기 · PC 실행/Drive 동기화/최초 설치 여부 확인 |")
+        if isinstance(pc, dict) and pc.get("status") == "ok" and not fresh:
+            rows.append("| PC 마지막 확인 | 2시간 이상 경과 또는 시각 확인 불가 · PC 실행 후 재확인 |")
         if isinstance(pc, dict) and pc.get("status") == "error":
             rows.append("| PC 작업 | 갱신 오류 기록 있음 · 기존 정상 파일 유지 여부와 로컬 로그 확인 |")
     return "\n".join(rows)

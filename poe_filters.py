@@ -99,8 +99,8 @@ def build(archive, sound=None, previous=None, *, installed_sound_sha256=None):
     if sound_data is None:
         package["required_sound_sha256"] = audio_hash
     status = {"schema": 1, "status": "ok", "checked_at": stamp,
-              "source_version": version, "bundle_id": bundle_id,
-              "rules_hashes": fingerprints, "sound_sha256": audio_hash,
+              "source_version": version, "previous_source_version": previous.get("source_version"),
+              "bundle_id": bundle_id, "rules_hashes": fingerprints, "sound_sha256": audio_hash,
               "patched_rules": counts,
               "changed": previous.get("bundle_id") != bundle_id,
               "changed_levels": [n for n in LEVELS if previous.get("rules_hashes", {}).get(str(n)) != fingerprints[str(n)]]}

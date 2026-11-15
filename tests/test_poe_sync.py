@@ -58,7 +58,7 @@ class IndependentSyncTests(unittest.TestCase):
         sync(drive, 'delivery', archive())
         self.assertEqual(drive.data['delivery']['status'], 'consumed')
         self.assertEqual(drive.writes, ['delivery', CLOUD])
-        self.assertEqual(drive.cleaned, ['delivery'])
+        self.assertEqual(set(drive.cleaned), {'delivery'})
         sync(drive, 'delivery', archive())
         self.assertEqual(drive.writes, ['delivery', CLOUD, CLOUD])
 

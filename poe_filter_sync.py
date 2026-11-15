@@ -95,17 +95,12 @@ class Drive:
                 response.raise_for_status()
 
 
-def sync(drive, delivery_id, archive):
-    cloud = drive.metadata(CLOUD, 'cloud-status.json')
-    drive.metadata(PC, 'pc-status.json')
+def reclaim_delivery(drive, delivery_id):
     before = drive.metadata(delivery_id, 'filter-update.json')
-    previous = drive.read(CLOUD)
     pending = drive.read(delivery_id)
     validate_delivery(pending)
-    package, status = build(archive, previous=previous, installed_sound_sha256=SOUND_HASH)
-    validate_delivery(package)
-    now = datetime.now(timezone.utc)
     pc = drive.read(PC)
+    now = datetime.now(timezone.utc)
     # Never clear a newer delivery or an acknowledgement of different bytes.
     if pending.get('files') and acknowledgement_matches(pc, pending, now):
         modified = datetime.fromisoformat(before['modifiedTime'].replace('Z', '+00:00'))
@@ -116,7 +111,24 @@ def sync(drive, delivery_id, archive):
         if again['version'] != before['version']:
             raise ValueError('Delivery changed during verification')
         drive.write(delivery_id, {'schema': 2, 'status': 'consumed', 'bundle_id': pending['bundle_id']})
-        pending = {'bundle_id': pending['bundle_id'], 'status': 'consumed'}
+        drive.clear_old_revisions(delivery_id)
+        return True
+    return pending.get('status') == 'consumed'
+
+
+def sync(drive, delivery_id, archive):
+    cloud = drive.metadata(CLOUD, 'cloud-status.json')
+    drive.metadata(PC, 'pc-status.json')
+    drive.metadata(delivery_id, 'filter-update.json')
+    previous = drive.read(CLOUD)
+    pending = drive.read(delivery_id)
+    validate_delivery(pending)
+    package, status = build(archive, previous=previous, installed_sound_sha256=SOUND_HASH)
+    validate_delivery(package)
+    now = datetime.now(timezone.utc)
+    pc = drive.read(PC)
+    reclaim_delivery(drive, delivery_id)
+    pending = drive.read(delivery_id)
     if package['bundle_id'] != pending['bundle_id']:
         drive.write(delivery_id, package)
     elif pending.get('status') == 'consumed' and (pc.get('status') != 'ok' or pc.get('bundle_id') != package['bundle_id']):
