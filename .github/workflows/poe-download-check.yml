@@ -1,0 +1,30 @@
+name: Independent FilterBlade download check
+on:
+  push:
+    branches: [poe-filter-setup]
+    paths:
+      - 'filterblade_download.py'
+      - '.github/workflows/poe-download-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  download:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - name: Download public PoE1 exports using a normal headless browser
+        run: python filterblade_download.py
+      - name: Save public-source verification results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: poe-download-check
+          path: poe-download/
+          retention-days: 1

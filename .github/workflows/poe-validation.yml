@@ -1,0 +1,30 @@
+name: PoE filter validation
+on:
+  push:
+    branches: [main, poe-filter-setup]
+    paths:
+      - 'poe_filters.py'
+      - 'poe_filter_sync.py'
+      - 'poe_filter_report.py'
+      - 'tools/*PoeFilters.ps1'
+      - 'tests/test_poe*.py'
+      - '.github/workflows/poe-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -v
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Test PowerShell updater with generated local fixtures
+        shell: powershell
+        run: ./tools/Test-PoeFilters.ps1
