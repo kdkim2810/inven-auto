@@ -29,6 +29,24 @@ try {
     if (-not [IO.Directory]::Exists($source)) { throw 'Drive sync folder is not available yet.' }
     $reportPath = Join-Path $source 'pc-status.json'
     $packagePath = Join-Path $source 'filters-package.json'
+    if (-not [IO.File]::Exists($packagePath)) {
+        $last = Get-Content -LiteralPath $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $names = @('Strict.filter', 'Very Strict.filter', 'Uber Strict.filter', 'coldplay.mp3')
+        if ($last.status -ne 'ok' -or $last.bundle_id -notmatch '^[a-f0-9]{64}$' -or
+            @($last.installed_hashes.PSObject.Properties).Count -ne 4) { throw 'No delivery package and no verified installation.' }
+        foreach ($name in $names) {
+            $expectedHash = [string]$last.installed_hashes.$name
+            if ($expectedHash -notmatch '^[a-f0-9]{64}$' -or
+                (Get-FileHash -LiteralPath (Join-Path $target $name) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expectedHash) {
+                throw ('Installed file changed while delivery package was absent: ' + $name)
+            }
+        }
+        $last.checked_at = [DateTimeOffset]::UtcNow.ToString('o')
+        $last.changed_files = 0
+        $last | Add-Member -NotePropertyName updater_version -NotePropertyValue 2 -Force
+        Write-JsonAtomic $reportPath $last
+        exit 0
+    }
     $packageInfo = Get-Item -LiteralPath $packagePath
     if ($packageInfo.Length -gt 25000000) { throw 'Package is too large.' }
     $package = Get-Content -LiteralPath $packagePath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -89,7 +107,7 @@ try {
     $hashes = @{}
     foreach ($item in $validated) { $hashes[$item.Name] = $item.Hash }
     Write-JsonAtomic $reportPath @{
-        schema = 1; status = 'ok'; checked_at = [DateTimeOffset]::UtcNow.ToString('o')
+        schema = 1; status = 'ok'; updater_version = 2; checked_at = [DateTimeOffset]::UtcNow.ToString('o')
         bundle_id = [string]$package.bundle_id; source_version = [string]$package.source_version
         changed_files = $changed.Count; installed_hashes = $hashes
     }

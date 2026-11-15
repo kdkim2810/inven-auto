@@ -42,6 +42,17 @@ try {
     if ($LASTEXITCODE -ne 0) { throw ('Repeated update failed: ' + (Get-Content (Join-Path $install 'last-error.txt') -Raw)) }
     $status = Get-Content (Join-Path $source 'pc-status.json') -Raw | ConvertFrom-Json
     if ($status.changed_files -ne 0) { throw 'Unchanged files were replaced.' }
+    Remove-Item -LiteralPath $packagePath
+    & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater -ConfigPath $config
+    if ($LASTEXITCODE -ne 0) { throw 'A verified installation must work after delivery cleanup.' }
+    $status = Get-Content (Join-Path $source 'pc-status.json') -Raw | ConvertFrom-Json
+    if ($status.updater_version -ne 2) { throw 'Cleanup capability acknowledgement is missing.' }
+    [IO.File]::WriteAllText((Join-Path $target 'Strict.filter'), 'corrupt', $encoding)
+    & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater -ConfigPath $config
+    if ($LASTEXITCODE -eq 0) { throw 'Missing delivery package must not conceal a damaged installed file.' }
+    [IO.File]::WriteAllText($packagePath, ($package | ConvertTo-Json -Depth 8), $encoding)
+    & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater -ConfigPath $config
+    if ($LASTEXITCODE -ne 0) { throw 'Delivery package did not repair the damaged file.' }
     $original = @{}
     foreach ($n in @(3, 4, 5)) { $original[$n] = (Get-FileHash (Join-Path $target $names[$n])).Hash }
     foreach ($item in $entries) {
