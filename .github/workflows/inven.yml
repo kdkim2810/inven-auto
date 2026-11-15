@@ -133,6 +133,11 @@ jobs:
         run: |
           python -m pip install google-auth requests || true
           python wow_backup_report.py || printf '\n#### 오늘 와우 백업\n\n- 확인 불가 (점검 프로그램 오류)\n' >> notification-report.md
+      - name: Append PoE filter application result
+        if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' && steps.notice.outputs.notify == 'true' }}
+        env:
+          WOW_DRIVE_SERVICE_ACCOUNT: ${{ secrets.WOW_DRIVE_SERVICE_ACCOUNT }}
+        run: python3 poe_filter_report.py
       - name: Notify initial result or recovery
         if: ${{ always() && !cancelled() && steps.notice.outputs.notify == 'true' }}
         continue-on-error: true
