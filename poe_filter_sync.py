@@ -132,7 +132,7 @@ def sync(drive, delivery_id, archive):
 def main():
     from google.oauth2 import service_account
     from google.auth.transport.requests import AuthorizedSession
-    delivery_id = os.environ['POE_DELIVERY_FILE_ID']
+    delivery_id = os.environ.get('POE_DELIVERY_FILE_ID') or '1FSz6uQc-L-cg5EbcPCQGHfL_u1oaeCwd'
     if not re.fullmatch(r'[A-Za-z0-9_-]{10,100}', delivery_id) or delivery_id in (CLOUD, PC, FOLDER):
         raise ValueError('Invalid dedicated delivery ID')
     credentials = service_account.Credentials.from_service_account_info(
