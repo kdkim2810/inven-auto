@@ -15,7 +15,7 @@ function Write-JsonAtomic([string]$Path, $Value) {
     $temporary = $Path + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
     try {
         [IO.File]::WriteAllText($temporary, ($Value | ConvertTo-Json -Depth 8), $utf8)
-        if ([IO.File]::Exists($Path)) { [IO.File]::Replace($temporary, $Path, $null) }
+        if ([IO.File]::Exists($Path)) { [IO.File]::Replace($temporary, $Path, [NullString]::Value) }
         else { [IO.File]::Move($temporary, $Path) }
     } finally { if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) } }
 }
@@ -77,7 +77,7 @@ try {
         if ($existed) { [IO.File]::Copy($destination, $previous) }
         $entry = [pscustomobject]@{ Path = $destination; Backup = $previous; Existed = $existed }
         $changed.Add($entry)
-        if ($existed) { [IO.File]::Replace((Join-Path $stage $item.Name), $destination, $null) }
+        if ($existed) { [IO.File]::Replace((Join-Path $stage $item.Name), $destination, [NullString]::Value) }
         else { [IO.File]::Move((Join-Path $stage $item.Name), $destination) }
     }
     foreach ($item in $validated) {

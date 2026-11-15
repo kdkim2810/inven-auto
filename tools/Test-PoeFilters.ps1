@@ -1,3 +1,4 @@
+param([string]$RealPackage = '')
 $ErrorActionPreference = 'Stop'
 $root = Join-Path ([IO.Path]::GetTempPath()) ('poe-test-' + [Guid]::NewGuid().ToString('N'))
 try {
@@ -37,9 +38,31 @@ try {
     $status = Get-Content (Join-Path $source 'pc-status.json') -Raw | ConvertFrom-Json
     if ($status.status -ne 'ok' -or $status.changed_files -ne 4) { throw 'First install was not verified.' }
     & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater -ConfigPath $config
-    if ($LASTEXITCODE -ne 0) { throw 'Repeated update failed.' }
+    if ($LASTEXITCODE -ne 0) { throw ('Repeated update failed: ' + (Get-Content (Join-Path $install 'last-error.txt') -Raw)) }
     $status = Get-Content (Join-Path $source 'pc-status.json') -Raw | ConvertFrom-Json
     if ($status.changed_files -ne 0) { throw 'Unchanged files were replaced.' }
+    $original = @{}
+    foreach ($n in @(3, 4, 5)) { $original[$n] = (Get-FileHash (Join-Path $target "KDK_$n.filter")).Hash }
+    foreach ($item in $entries) {
+        if ($item.name.EndsWith('.filter')) {
+            $text = $encoding.GetString([Convert]::FromBase64String($item.content_base64)) + "`r`n# Changed fixture`r`n"
+            $bytes = $encoding.GetBytes($text)
+            $hash = [Security.Cryptography.SHA256]::Create()
+            try { $item.sha256 = ([BitConverter]::ToString($hash.ComputeHash($bytes))).Replace('-', '').ToLowerInvariant() } finally { $hash.Dispose() }
+            $item.content_base64 = [Convert]::ToBase64String($bytes)
+        }
+    }
+    [IO.File]::WriteAllText($packagePath, ($package | ConvertTo-Json -Depth 8), $encoding)
+    $handle = [IO.File]::Open((Join-Path $target 'KDK_4.filter'), [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    try {
+        & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater -ConfigPath $config
+        if ($LASTEXITCODE -eq 0) { throw 'Locked destination should fail.' }
+    } finally { $handle.Dispose() }
+    foreach ($n in @(3, 4, 5)) {
+        if ((Get-FileHash (Join-Path $target "KDK_$n.filter")).Hash -ne $original[$n]) { throw 'Failed batch did not roll back.' }
+    }
+    & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater -ConfigPath $config
+    if ($LASTEXITCODE -ne 0) { throw 'Valid replacement failed.' }
     $before = (Get-FileHash (Join-Path $target 'KDK_3.filter')).Hash
     $entries[0].content_base64 = [Convert]::ToBase64String($encoding.GetBytes('corrupted'))
     [IO.File]::WriteAllText($packagePath, ($package | ConvertTo-Json -Depth 8), $encoding)
@@ -50,7 +73,14 @@ try {
     [IO.File]::WriteAllText($packagePath, ($package | ConvertTo-Json -Depth 8), $encoding)
     & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater -ConfigPath $config
     if ($LASTEXITCODE -eq 0 -or (Test-Path (Join-Path $root 'escape.filter'))) { throw 'Path traversal was accepted.' }
-    Write-Output 'PASS: PowerShell 5.1 syntax; installation; unchanged skip; corrupt package safety; path validation.'
+    if ($RealPackage) {
+        Copy-Item -LiteralPath $RealPackage -Destination $packagePath -Force
+        & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater -ConfigPath $config
+        if ($LASTEXITCODE -ne 0) { throw ('Real FilterBlade package failed: ' + (Get-Content (Join-Path $install 'last-error.txt') -Raw)) }
+        $status = Get-Content (Join-Path $source 'pc-status.json') -Raw | ConvertFrom-Json
+        Write-Output ('Real source version installed and verified: ' + $status.source_version)
+    }
+    Write-Output 'PASS: PowerShell 5.1 syntax; installation; unchanged skip; locked-file rollback; valid replacement; corrupt package safety; path validation.'
 } finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 }
