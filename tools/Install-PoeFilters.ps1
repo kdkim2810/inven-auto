@@ -14,7 +14,8 @@ try {
     foreach ($path in @($Source, $Target)) {
         if (-not [IO.Path]::IsPathRooted($path) -or $path.StartsWith('\\')) { throw 'Use absolute local disk paths.' }
     }
-    if (-not [IO.File]::Exists((Join-Path $Source 'filters-package.json'))) { throw 'Wait for Google Drive to sync C:\WoW_Backup\PoE_Filter, then retry.' }
+    if (-not [IO.File]::Exists((Join-Path $Source 'filters-package.json')) -and
+        -not [IO.File]::Exists((Join-Path $Source 'filter-update.json'))) { throw 'Wait for Google Drive to sync C:\WoW_Backup\PoE_Filter, then retry.' }
     $wowTasks = @(Get-ScheduledTask | Where-Object {
         @($_.Actions | Where-Object { $_.Arguments -match 'Run-WowBackup\.ps1' }).Count -gt 0
     })
