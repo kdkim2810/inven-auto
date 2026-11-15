@@ -75,6 +75,8 @@ def main():
     except Exception as exc:
         print("PoE result lookup:", type(exc).__name__)
         result = "⚠️ **필터 적용 확인 불가** · Drive 연결 또는 결과 파일 확인 필요."
+    if os.environ.get("POE_SYNC_OUTCOME") == "failure":
+        result = "⚠️ **오늘 독립 필터 갱신 실패** · 기존 PC 필터는 유지합니다. GitHub 실행의 필터 갱신 단계를 확인하세요.\n\n" + result
     with report.open("a", encoding="utf-8") as out:
         out.write("\n---\n\n### POE1 필터 자동 갱신\n\n" + result + "\n")
 

@@ -46,7 +46,7 @@ try {
     & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater -ConfigPath $config
     if ($LASTEXITCODE -ne 0) { throw 'A verified installation must work after delivery cleanup.' }
     $status = Get-Content (Join-Path $source 'pc-status.json') -Raw | ConvertFrom-Json
-    if ($status.updater_version -ne 2) { throw 'Cleanup capability acknowledgement is missing.' }
+    if ($status.updater_version -ne 3) { throw 'Cleanup capability acknowledgement is missing.' }
     [IO.File]::WriteAllText((Join-Path $target 'Strict.filter'), 'corrupt', $encoding)
     & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater -ConfigPath $config
     if ($LASTEXITCODE -eq 0) { throw 'Missing delivery package must not conceal a damaged installed file.' }
@@ -75,6 +75,22 @@ try {
     }
     & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater -ConfigPath $config
     if ($LASTEXITCODE -ne 0) { throw 'Valid replacement failed.' }
+    $independentPath = Join-Path $source 'filter-update.json'
+    $delivery = @{ schema = 2; bundle_id = ('b' * 64); source_version = '8.21.test';
+        required_sound_sha256 = $entries[3].sha256; files = @($entries | Where-Object { $_.name -ne 'coldplay.mp3' }) }
+    [IO.File]::WriteAllText($independentPath, ($delivery | ConvertTo-Json -Depth 8), $encoding)
+    & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater -ConfigPath $config
+    if ($LASTEXITCODE -ne 0) { throw 'Independent filter-only package failed.' }
+    $status = Get-Content (Join-Path $source 'pc-status.json') -Raw | ConvertFrom-Json
+    if ($status.bundle_id -ne ('b' * 64) -or @($status.installed_hashes.PSObject.Properties).Count -ne 4) { throw 'Independent acknowledgement is incomplete.' }
+    [IO.File]::WriteAllText($independentPath, (@{schema=2;status='consumed';bundle_id=('b'*64)} | ConvertTo-Json), $encoding)
+    & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater -ConfigPath $config
+    if ($LASTEXITCODE -ne 0) { throw 'Consumed marker was not accepted.' }
+    $delivery.required_sound_sha256 = ('f' * 64)
+    [IO.File]::WriteAllText($independentPath, ($delivery | ConvertTo-Json -Depth 8), $encoding)
+    & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater -ConfigPath $config
+    if ($LASTEXITCODE -eq 0) { throw 'Independent delivery accepted the wrong installed audio.' }
+    Remove-Item -LiteralPath $independentPath
     $before = (Get-FileHash (Join-Path $target 'Strict.filter')).Hash
     $entries[0].content_base64 = [Convert]::ToBase64String($encoding.GetBytes('corrupted'))
     [IO.File]::WriteAllText($packagePath, ($package | ConvertTo-Json -Depth 8), $encoding)

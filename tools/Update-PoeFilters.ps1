@@ -29,11 +29,21 @@ try {
     if (-not [IO.Directory]::Exists($source)) { throw 'Drive sync folder is not available yet.' }
     $reportPath = Join-Path $source 'pc-status.json'
     $packagePath = Join-Path $source 'filters-package.json'
-    if (-not [IO.File]::Exists($packagePath)) {
+    $independentPath = Join-Path $source 'filter-update.json'
+    $consumed = $null
+    if ([IO.File]::Exists($independentPath)) {
+        if ((Get-Item -LiteralPath $independentPath).Length -gt 25000000) { throw 'Package is too large.' }
+        $independent = Get-Content -LiteralPath $independentPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($independent.schema -ne 2) { throw 'Invalid independent delivery schema.' }
+        if ($independent.status -eq 'consumed') { $consumed = $independent }
+        else { $packagePath = $independentPath }
+    }
+    if ($consumed -or -not [IO.File]::Exists($packagePath)) {
         $last = Get-Content -LiteralPath $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
         $names = @('Strict.filter', 'Very Strict.filter', 'Uber Strict.filter', 'coldplay.mp3')
         if ($last.status -ne 'ok' -or $last.bundle_id -notmatch '^[a-f0-9]{64}$' -or
             @($last.installed_hashes.PSObject.Properties).Count -ne 4) { throw 'No delivery package and no verified installation.' }
+        if ($consumed -and $consumed.bundle_id -cne $last.bundle_id) { throw 'Consumed delivery does not match installed bundle.' }
         foreach ($name in $names) {
             $expectedHash = [string]$last.installed_hashes.$name
             if ($expectedHash -notmatch '^[a-f0-9]{64}$' -or
@@ -43,19 +53,28 @@ try {
         }
         $last.checked_at = [DateTimeOffset]::UtcNow.ToString('o')
         $last.changed_files = 0
-        $last | Add-Member -NotePropertyName updater_version -NotePropertyValue 2 -Force
+        $last | Add-Member -NotePropertyName updater_version -NotePropertyValue 3 -Force
         Write-JsonAtomic $reportPath $last
         exit 0
     }
     $packageInfo = Get-Item -LiteralPath $packagePath
     if ($packageInfo.Length -gt 25000000) { throw 'Package is too large.' }
     $package = Get-Content -LiteralPath $packagePath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($package.schema -ne 1 -or $package.bundle_id -notmatch '^[a-f0-9]{64}$' -or
+    if ($package.schema -notin @(1, 2) -or $package.bundle_id -notmatch '^[a-f0-9]{64}$' -or
         $package.source_version -notmatch '^[A-Za-z0-9._-]{1,80}$') { throw 'Invalid package metadata.' }
     $levels = @{ 'Strict.filter' = '3'; 'Very Strict.filter' = '4'; 'Uber Strict.filter' = '5' }
     $expected = @('Strict.filter', 'Very Strict.filter', 'Uber Strict.filter', 'coldplay.mp3')
     $files = @($package.files)
-    if ($files.Count -ne 4) { throw 'Package must contain exactly four files.' }
+    $soundHash = $null
+    if ($package.schema -eq 2) {
+        $expected = @('Strict.filter', 'Very Strict.filter', 'Uber Strict.filter')
+        $soundHash = [string]$package.required_sound_sha256
+        if ($soundHash -notmatch '^[a-f0-9]{64}$' -or
+            (Get-FileHash -LiteralPath (Join-Path $target 'coldplay.mp3') -Algorithm SHA256).Hash.ToLowerInvariant() -cne $soundHash) {
+            throw 'Installed sound does not match the independent delivery.'
+        }
+    }
+    if ($files.Count -ne $expected.Count) { throw 'Package file count is invalid.' }
     $seen = @{}
     $validated = @()
     foreach ($file in $files) {
@@ -104,18 +123,27 @@ try {
             throw ('Installed file verification failed: ' + $item.Name)
         }
     }
+    if ($soundHash -and (Get-FileHash -LiteralPath (Join-Path $target 'coldplay.mp3') -Algorithm SHA256).Hash.ToLowerInvariant() -cne $soundHash) {
+        throw 'Installed sound changed during update.'
+    }
     $hashes = @{}
+    if ($soundHash) { $hashes['coldplay.mp3'] = $soundHash }
     foreach ($item in $validated) { $hashes[$item.Name] = $item.Hash }
     Write-JsonAtomic $reportPath @{
-        schema = 1; status = 'ok'; updater_version = 2; checked_at = [DateTimeOffset]::UtcNow.ToString('o')
+        schema = 1; status = 'ok'; updater_version = 3; checked_at = [DateTimeOffset]::UtcNow.ToString('o')
         bundle_id = [string]$package.bundle_id; source_version = [string]$package.source_version
         changed_files = $changed.Count; installed_hashes = $hashes
     }
-    # Keep only the last successful replacement's rollback files.
-    if ([IO.Directory]::Exists($backupDir)) {
-        Get-ChildItem -LiteralPath (Split-Path $backupDir) -Directory | Where-Object {
-            $_.Name -match '^[a-f0-9]{32}$' -and $_.FullName -ne $backupDir
-        } | Remove-Item -Recurse -Force
+    # Rollback is only needed until the replacement has been fully verified.
+    $previousRoot = Join-Path $config.InstallRoot 'Previous'
+    if ([IO.Directory]::Exists($previousRoot)) {
+        foreach ($folder in (Get-ChildItem -LiteralPath $previousRoot -Directory)) {
+            if ($folder.Name -notmatch '^[a-f0-9]{32}$') { continue }
+            $children = @(Get-ChildItem -LiteralPath $folder.FullName -Force)
+            $allowed = @('Strict.filter', 'Very Strict.filter', 'Uber Strict.filter', 'coldplay.mp3', 'KDK_3.filter', 'KDK_4.filter', 'KDK_5.filter')
+            if (@($children | Where-Object { $_.PSIsContainer -or $_.Name -cnotin $allowed }).Count) { continue }
+            foreach ($child in $children) { Remove-Item -LiteralPath $child.FullName -Force -ErrorAction SilentlyContinue }
+        }
     }
     exit 0
 } catch {

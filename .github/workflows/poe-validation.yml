@@ -4,6 +4,7 @@ on:
     branches: [main, poe-filter-setup]
     paths:
       - 'poe_filters.py'
+      - 'poe_filter_sync.py'
       - 'poe_filter_report.py'
       - 'tools/*PoeFilters.ps1'
       - 'tests/test_poe*.py'

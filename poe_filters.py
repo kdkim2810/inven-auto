@@ -59,13 +59,19 @@ def customize(data, level):
     return output, match[1], patched
 
 
-def build(archive, sound, previous=None):
+def build(archive, sound=None, previous=None, *, installed_sound_sha256=None):
     previous = previous or {}
-    sound_data = Path(sound).read_bytes()
-    if not 100 < len(sound_data) <= MAX_FILE:
-        raise ValueError("Invalid sound file size")
-    if not (sound_data.startswith(b"ID3") or sound_data[0] == 255):
-        raise ValueError("Sound is not an MP3")
+    sound_data = Path(sound).read_bytes() if sound else None
+    if sound_data is not None:
+        if not 100 < len(sound_data) <= MAX_FILE:
+            raise ValueError("Invalid sound file size")
+        if not (sound_data.startswith(b"ID3") or sound_data[0] == 255):
+            raise ValueError("Sound is not an MP3")
+        audio_hash = digest(sound_data)
+    else:
+        if not isinstance(installed_sound_sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", installed_sound_sha256):
+            raise ValueError("A verified installed sound hash is required")
+        audio_hash = installed_sound_sha256
     entries, fingerprints, versions, counts = [], {}, set(), {}
     with zipfile.ZipFile(archive) as zipped:
         for level in LEVELS:
@@ -82,14 +88,16 @@ def build(archive, sound, previous=None):
     if len(versions) != 1:
         raise ValueError("Mixed source versions")
     version = versions.pop()
-    audio_hash = digest(sound_data)
     bundle_id = digest(json.dumps([fingerprints, audio_hash, FILE_NAMES], sort_keys=True).encode())
-    entries.append({"name": SOUND, "sha256": audio_hash,
-                    "content_base64": base64.b64encode(sound_data).decode()})
+    if sound_data is not None:
+        entries.append({"name": SOUND, "sha256": audio_hash,
+                        "content_base64": base64.b64encode(sound_data).decode()})
     stamp = datetime.now(timezone.utc).isoformat()
-    package = {"schema": 1, "source": "FilterBlade PoE1 Softcore economy",
+    package = {"schema": 1 if sound_data is not None else 2, "source": "FilterBlade PoE1 Softcore economy",
                "source_version": version, "built_at": stamp,
                "bundle_id": bundle_id, "files": entries}
+    if sound_data is None:
+        package["required_sound_sha256"] = audio_hash
     status = {"schema": 1, "status": "ok", "checked_at": stamp,
               "source_version": version, "bundle_id": bundle_id,
               "rules_hashes": fingerprints, "sound_sha256": audio_hash,
