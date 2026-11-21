@@ -95,6 +95,15 @@ class Drive:
                 response.raise_for_status()
 
 
+def cleanup_old_revisions(drive, file_id):
+    """Revision pruning is housekeeping; it must not invalidate a verified delivery."""
+    try:
+        drive.clear_old_revisions(file_id)
+    except Exception as exc:
+        # Keep the verified package and cloud/PC state intact. The next run can retry cleanup.
+        print(f'PoE delivery cleanup warning: {type(exc).__name__}; update state remains valid.', flush=True)
+
+
 def reclaim_delivery(drive, delivery_id):
     before = drive.metadata(delivery_id, 'filter-update.json')
     pending = drive.read(delivery_id)
@@ -111,7 +120,7 @@ def reclaim_delivery(drive, delivery_id):
         if again['version'] != before['version']:
             raise ValueError('Delivery changed during verification')
         drive.write(delivery_id, {'schema': 2, 'status': 'consumed', 'bundle_id': pending['bundle_id']})
-        drive.clear_old_revisions(delivery_id)
+        cleanup_old_revisions(drive, delivery_id)
         return True
     return pending.get('status') == 'consumed'
 
@@ -137,7 +146,7 @@ def sync(drive, delivery_id, archive):
     if drive.metadata(CLOUD, 'cloud-status.json')['version'] != cloud['version']:
         raise ValueError('Cloud status changed during update')
     drive.write(CLOUD, status)
-    drive.clear_old_revisions(delivery_id)
+    cleanup_old_revisions(drive, delivery_id)
     print('PoE independent sync: source verified; delivery checked.')
 
 
