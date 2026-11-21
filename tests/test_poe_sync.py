@@ -82,6 +82,12 @@ class IndependentSyncTests(unittest.TestCase):
         sync(drive, 'delivery', archive())
         self.assertIn('files', drive.data['delivery'])
 
+    def test_unchanged_bundle_is_republished_when_pc_acknowledgement_is_stale(self):
+        drive = FakeDrive(self.package, {**self.pc, 'checked_at': (self.now - timedelta(hours=3)).isoformat()})
+        drive.data['delivery'] = {'schema': 2, 'status': 'consumed', 'bundle_id': self.package['bundle_id']}
+        sync(drive, 'delivery', archive())
+        self.assertIn('files', drive.data['delivery'])
+        self.assertIn('delivery', drive.writes)
     def test_changed_rules_publish_new_bundle(self):
         drive = FakeDrive(self.package, self.pc)
         drive.data['delivery'] = {'schema': 2, 'status': 'consumed', 'bundle_id': 'a'*64}
