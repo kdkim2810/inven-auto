@@ -27,7 +27,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-24.04
-    timeout-minutes: 22
+    timeout-minutes: 40
     permissions:
       contents: read
       actions: read
@@ -141,11 +141,50 @@ jobs:
           WOW_DRIVE_SERVICE_ACCOUNT: ${{ secrets.WOW_DRIVE_SERVICE_ACCOUNT }}
           POE_DELIVERY_FILE_ID: ${{ vars.POE_DELIVERY_FILE_ID }}
         run: python3 poe_filter_sync.py
+      - name: Wait for exact PC installation acknowledgement before email
+        if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' && steps.notice.outputs.notify == 'true' && steps.poe.outcome == 'success' }}
+        id: poe_pc_wait
+        continue-on-error: true
+        env:
+          WOW_DRIVE_SERVICE_ACCOUNT: ${{ secrets.WOW_DRIVE_SERVICE_ACCOUNT }}
+          POE_DELIVERY_FILE_ID: ${{ vars.POE_DELIVERY_FILE_ID }}
+        run: |
+          python - <<'PY'
+          from datetime import datetime, timezone
+          import json, os, time
+          from pathlib import Path
+          from google.oauth2 import service_account
+          from google.auth.transport.requests import AuthorizedSession
+          from poe_filters import build
+          from poe_filter_sync import Drive, PC, SOUND_HASH, acknowledgement_matches, reclaim_delivery
+
+          credentials = service_account.Credentials.from_service_account_info(
+              json.loads(os.environ['WOW_DRIVE_SERVICE_ACCOUNT']),
+              scopes=['https://www.googleapis.com/auth/drive'])
+          drive = Drive(AuthorizedSession(credentials))
+          delivery_id = os.environ.get('POE_DELIVERY_FILE_ID') or '1FSz6uQc-L-cg5EbcPCQGHfL_u1oaeCwd'
+          archive = Path('poe-download/filterblade-export.zip')
+          package, _ = build(archive, installed_sound_sha256=SOUND_HASH)
+
+          for attempt in range(37):
+              pc = drive.read(PC)
+              now = datetime.now(timezone.utc)
+              if acknowledgement_matches(pc, package, now):
+                  if not reclaim_delivery(drive, delivery_id):
+                      raise RuntimeError('PC acknowledged exact files, but delivery could not be reclaimed safely')
+                  print('PC installation verified: current bundle and all four SHA-256 hashes match.')
+                  break
+              print(f'Waiting for PC installation acknowledgement ({attempt + 1}/37).', flush=True)
+              if attempt == 36:
+                  raise RuntimeError('Timed out after 18 minutes: no fresh PC acknowledgement for the exact bundle.')
+              time.sleep(30)
+          PY
       - name: Append PoE filter application result
         if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' && steps.notice.outputs.notify == 'true' }}
         env:
           WOW_DRIVE_SERVICE_ACCOUNT: ${{ secrets.WOW_DRIVE_SERVICE_ACCOUNT }}
           POE_SYNC_OUTCOME: ${{ steps.poe.outcome }}
+          POE_PC_WAIT_OUTCOME: ${{ steps.poe_pc_wait.outcome == 'success' && 'success' || steps.poe_pc_wait.outcome == 'failure' && 'failure' || 'skipped' }}
         run: python3 poe_filter_report.py
       - name: Notify initial result or recovery
         if: ${{ always() && !cancelled() && steps.notice.outputs.notify == 'true' }}
