@@ -103,7 +103,11 @@ def main():
         print("PoE result lookup:", type(exc).__name__)
         result = "⚠️ **필터 적용 확인 불가** · Drive 연결 또는 결과 파일 확인 필요."
     if os.environ.get("POE_SYNC_OUTCOME") == "failure":
-        result = "⚠️ **오늘 독립 필터 갱신 실패** · 기존 PC 필터는 유지합니다. GitHub 실행의 필터 갱신 단계를 확인하세요.\n\n" + result
+        if "| PC 파일 | 적용 확인 · 현재 준비본과 일치 |" in result:
+            result = ("⚠️ **GitHub 필터 후처리 단계 오류** · 다만 PC 설치 파일은 마지막으로 확인된 클라우드 준비본과 일치합니다. "
+                      "PC 적용 실패로 판정하지 않습니다. GitHub 실행 로그에서 다운로드·Drive 정리 단계를 확인하세요.\n\n" + result)
+        else:
+            result = "⚠️ **오늘 독립 필터 갱신 실패** · PC 적용을 확인하지 못했습니다. 기존 필터는 유지하고 GitHub 실행의 필터 갱신 단계를 확인하세요.\n\n" + result
     with report.open("a", encoding="utf-8") as out:
         out.write("\n---\n\n### POE1 필터 자동 갱신\n\n" + result + "\n")
 
