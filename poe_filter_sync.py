@@ -140,8 +140,8 @@ def sync(drive, delivery_id, archive):
     pending = drive.read(delivery_id)
     if package['bundle_id'] != pending['bundle_id']:
         drive.write(delivery_id, package)
-    elif pending.get('status') == 'consumed' and (pc.get('status') != 'ok' or pc.get('bundle_id') != package['bundle_id']):
-        # Repair is possible when the installation is damaged or its report is stale.
+    elif pending.get('status') == 'consumed' and not acknowledgement_matches(pc, package, now):
+        # Re-open delivery whenever the acknowledgement is stale or does not prove exact installed bytes.
         drive.write(delivery_id, package)
     if drive.metadata(CLOUD, 'cloud-status.json')['version'] != cloud['version']:
         raise ValueError('Cloud status changed during update')
