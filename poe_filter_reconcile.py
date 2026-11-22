@@ -17,6 +17,7 @@ def reconcile(drive, delivery_id, now=None):
     if delivery.get("status") == "consumed":
         # Exact PC hashes were already acknowledged. Do not call the
         # revision-delete API; Drive-managed version history is the rollback.
+        complete = True
     else:
         pc = drive.read(PC)
         if not acknowledgement_matches(pc, delivery, now):
