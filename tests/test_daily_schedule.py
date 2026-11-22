@@ -100,16 +100,15 @@ class DailyScheduleTests(unittest.TestCase):
                 if success:
                     self.assertIn('[복구 성공]', Path('notification-title.txt').read_text())
 
-    def test_duplicate_mail_is_not_sent_if_previous_upload_failed(self):
+    def test_managed_success_notice_is_cleared_without_creating_github_issue(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
                 patch('sys.argv', ['daily_schedule.py', 'notify']), \
-                patch.object(daily, 'gh', return_value=json.dumps([{'body':'<!-- inven-daily-2026-11-11-initial -->'}])) as gh:
+                patch.object(daily, 'gh') as gh:
             Path('daily-plan.json').write_text(json.dumps({'managed': True}))
             Path('daily-state.json').write_text(json.dumps({'cycle':'2026-11-11','notice':'initial'}))
             daily.main()
-            self.assertEqual(gh.call_count, 1)
+            gh.assert_not_called()
             self.assertIsNone(json.loads(Path('daily-state.json').read_text())['notice'])
-
     def test_latest_persisted_state_is_restored_without_browser_or_login(self):
         state = self.acknowledged(self.new_state(), {'status': 'completed'}, at(8, 3))
         artifact = {'expired': False, 'created_at': '2026-11-11T00:00:00Z',
@@ -127,19 +126,17 @@ class DailyScheduleTests(unittest.TestCase):
             restored = daily.load_previous(at(20))
             self.assertEqual(daily.decide(restored, at(20))[0], 'idle')
 
-    def test_notification_failure_keeps_pending_notice(self):
+    def test_managed_notification_does_not_create_github_issue(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
-                patch.dict(os.environ, {'GITHUB_REPOSITORY_OWNER':'owner'}), \
                 patch('sys.argv', ['daily_schedule.py', 'notify']), \
-                patch.object(daily, 'gh', side_effect=['[]', RuntimeError('delivery failed')]):
+                patch.object(daily, 'gh') as gh:
             Path('daily-plan.json').write_text(json.dumps({'managed': True}))
             Path('daily-state.json').write_text(json.dumps({'cycle':'2026-11-11','notice':'initial'}))
             Path('notification-report.md').write_text('실패 보고서')
             Path('notification-title.txt').write_text('실패 알림')
-            with self.assertRaises(RuntimeError):
-                daily.main()
-            self.assertEqual(json.loads(Path('daily-state.json').read_text())['notice'], 'initial')
-
+            daily.main()
+            gh.assert_not_called()
+            self.assertIsNone(json.loads(Path('daily-state.json').read_text())['notice'])
 
 if __name__ == '__main__':
     unittest.main()
