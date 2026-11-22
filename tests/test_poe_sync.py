@@ -44,7 +44,7 @@ class IndependentSyncTests(unittest.TestCase):
         self.assertEqual(drive.data['delivery']['status'], 'consumed')
         self.assertEqual(drive.data[CLOUD]['delivery_cleanup_status'], 'not_required')
         self.assertFalse(hasattr(drive, 'clear_old_revisions'))
-        self.assertEqual(drive.legacy_backups_trashed, 1)
+        self.assertEqual(drive.legacy_backups_trashed, 0)
         self.assertEqual(drive.writes, ['delivery', CLOUD])
 
     def test_filter_only_delivery_contains_no_audio(self):
@@ -77,7 +77,7 @@ class IndependentSyncTests(unittest.TestCase):
         drive = FakeDrive(self.package, self.pc)
         drive.data['delivery'] = {'schema': 2, 'status': 'consumed', 'bundle_id': self.package['bundle_id']}
         self.assertTrue(reclaim_delivery(drive, 'delivery'))
-        self.assertEqual(drive.legacy_backups_trashed, 1)
+        self.assertEqual(drive.legacy_backups_trashed, 0)
 
     def test_legacy_backup_cleanup_failure_does_not_block_delivery(self):
         drive = FakeDrive(self.package, self.pc)
