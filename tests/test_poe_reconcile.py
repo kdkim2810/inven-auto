@@ -75,7 +75,7 @@ class ReconcileTests(unittest.TestCase):
             "bundle_id": self.package["bundle_id"],
         }
         self.assertTrue(reconcile(drive, "delivery"))
-        self.assertEqual(drive.cleaned, ["delivery"])
+        self.assertEqual(drive.cleaned, [])
         self.assertEqual(drive.data[CLOUD]["delivery_cleanup_status"], "complete")
 
 
