@@ -41,7 +41,7 @@ jobs:
           except json.JSONDecodeError as exc:
               raise SystemExit("Service-account secret is not valid JSON") from exc
           email = account.get("client_email", "")
-          if not isinstance(email, str) or not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", email):
+          if not isinstance(email, str) or email.count("@") != 1 or "." not in email.rsplit("@", 1)[-1] or any(ch.isspace() for ch in email):
               raise SystemExit("Service-account client_email is missing or invalid")
           # Deliberately print only the non-secret account identifier.
           print(f"Drive service account: {email}")
