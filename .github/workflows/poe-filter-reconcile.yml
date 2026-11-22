@@ -24,6 +24,28 @@ jobs:
           python-version: '3.12'
       - name: Install Drive client
         run: python -m pip install google-auth requests
+      - name: Identify Drive service account safely
+        env:
+          WOW_DRIVE_SERVICE_ACCOUNT: ${{ secrets.WOW_DRIVE_SERVICE_ACCOUNT }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+
+          raw = os.environ.get("WOW_DRIVE_SERVICE_ACCOUNT", "")
+          if not raw:
+              raise SystemExit("WOW_DRIVE_SERVICE_ACCOUNT secret is missing")
+          try:
+              account = json.loads(raw)
+          except json.JSONDecodeError as exc:
+              raise SystemExit("Service-account secret is not valid JSON") from exc
+          email = account.get("client_email", "")
+          if not isinstance(email, str) or email.count("@") != 1 or "." not in email.rsplit("@", 1)[-1] or any(ch.isspace() for ch in email):
+              raise SystemExit("Service-account client_email is missing or invalid")
+          # Deliberately print only the non-secret account identifier.
+          print(f"Drive service account: {email}")
+          PY
       - name: Reconcile acknowledged PC delivery
         env:
           WOW_DRIVE_SERVICE_ACCOUNT: ${{ secrets.WOW_DRIVE_SERVICE_ACCOUNT }}
