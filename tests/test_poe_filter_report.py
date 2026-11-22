@@ -35,7 +35,9 @@ class FilterReportTests(unittest.TestCase):
     def test_changed_stage_and_version_are_in_mail(self):
         text = describe({**CLOUD, 'changed': True, 'changed_levels': [3, 5],
                          'previous_source_version': '8.20.test'}, None, NOW)
-        self.assertIn('Strict, Uber Strict 규칙 갱신', text)
+        self.assertIn('Strict, Uber Strict 규칙 변경', text)
+        self.assertIn('2026-11-15 09:00 (한국)', text)
+        self.assertIn('Strict.filter, Uber Strict.filter', text)
         self.assertIn('8.20.test → 8.21.test', text)
         self.assertIn('없음 · 기존 필터 유지', describe({**CLOUD, 'changed': False}, None, NOW))
 
