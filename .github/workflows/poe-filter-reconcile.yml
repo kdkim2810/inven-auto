@@ -5,6 +5,10 @@ on:
     # Four runs/day bound runner usage; manual dispatch remains available.
     - cron: '23 */6 * * *'
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/poe-filter-reconcile.yml'
 
 permissions:
   contents: read
