@@ -104,7 +104,7 @@ def parse_report(markdown: str):
             else:
                 status = "pending"
             summary = next((x for x in clean if "상태:" in x or "클라우드 원본" in x), "필터 업데이트 상태")
-            details = values(lines, ("원본 버전", "이번 업데이트", "PC 적용", "PC 파일", "PC 검증", "다음 확인"))
+            details = values(lines, ("원본 버전", "업데이트 확인 시각", "버전 비교", "실제 변경 파일", "규칙 변경", "변경 판정", "PC 적용", "PC 검증", "실제 교체 파일", "다음 확인"))
         else:
             status = "warning" if any(x in text for x in ("확인 필요", "실패", "오류")) else "success"
             summary = clean[0] if clean else "결과 확인"
