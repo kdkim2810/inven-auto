@@ -12,10 +12,9 @@ class FakeDrive:
         self.data = {CLOUD: {'bundle_id': package['bundle_id']}, PC: pc, 'delivery': package}
         self.writes = []
         self.cleaned = []
-        self.backups = []
+        self.legacy_backups_trashed = 0
         self.fail_cleanup = False
-        self.package = package
-        self.recovery_available = True
+        self.fail_trash = False
 
     def metadata(self, file_id, name):
         return {'version': '1', 'modifiedTime': (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()}
@@ -27,17 +26,10 @@ class FakeDrive:
         self.data[file_id] = value
         self.writes.append(file_id)
 
-    def write_previous_backup(self, package):
-        self.backups.append(package.copy())
-        self.clear_old_revisions('backup', 'filter-update-backup.json')
-
-    def find_previous_backup(self):
-        return 'backup' if self.backups else None
-
-    def recover_previous_delivery(self, file_id, expected_bundle_id):
-        if self.recovery_available and self.package['bundle_id'] == expected_bundle_id:
-            return self.package.copy()
-        raise ValueError('No retained delivery revision matches the consumed bundle')
+    def trash_legacy_backups(self):
+        if self.fail_trash:
+            raise PermissionError('legacy backup cleanup is not permitted')
+        self.legacy_backups_trashed += 1
 
     def clear_old_revisions(self, file_id, expected_name='filter-update.json'):
         self.cleaned.append((file_id, expected_name))
@@ -53,14 +45,13 @@ class IndependentSyncTests(unittest.TestCase):
                    'bundle_id': self.package['bundle_id'], 'installed_hashes': {
                        **{f['name']: f['sha256'] for f in self.package['files']}, 'coldplay.mp3': SOUND_HASH}}
 
-    def test_verified_delivery_prunes_backup_and_delivery_revisions(self):
+    def test_verified_delivery_consumes_and_prunes_only_delivery_revisions(self):
         drive = FakeDrive(self.package, self.pc)
         sync(drive, 'delivery', archive())
         self.assertEqual(drive.data['delivery']['status'], 'consumed')
         self.assertEqual(drive.data[CLOUD]['delivery_cleanup_status'], 'complete')
-        self.assertEqual(drive.cleaned, [('backup', 'filter-update-backup.json'), ('delivery', 'filter-update.json')])
-        self.assertEqual(len(drive.backups), 1)
-        self.assertEqual(drive.backups[0]['bundle_id'], self.package['bundle_id'])
+        self.assertEqual(drive.cleaned, [('delivery', 'filter-update.json')])
+        self.assertEqual(drive.legacy_backups_trashed, 1)
         self.assertEqual(drive.writes, ['delivery', CLOUD])
 
     def test_filter_only_delivery_contains_no_audio(self):
@@ -86,38 +77,25 @@ class IndependentSyncTests(unittest.TestCase):
         sync(drive, 'delivery', archive())
         self.assertEqual(drive.data['delivery']['status'], 'consumed')
         self.assertEqual(drive.writes, ['delivery', CLOUD])
-        self.assertEqual(drive.cleaned, [('backup', 'filter-update-backup.json'), ('delivery', 'filter-update.json')])
-        self.assertEqual(len(drive.backups), 1)
+        self.assertEqual(drive.cleaned, [('delivery', 'filter-update.json')])
         sync(drive, 'delivery', archive())
-        self.assertEqual(drive.cleaned, [('backup', 'filter-update-backup.json'), ('delivery', 'filter-update.json'), ('backup', 'filter-update-backup.json'), ('delivery', 'filter-update.json')])
+        self.assertEqual(drive.cleaned, [('delivery', 'filter-update.json'), ('delivery', 'filter-update.json')])
         self.assertEqual(drive.writes, ['delivery', CLOUD, CLOUD])
 
-    def test_consumed_delivery_recovers_missing_backup_from_matching_revision(self):
+    def test_consumed_delivery_without_any_backup_retries_cleanup(self):
         drive = FakeDrive(self.package, self.pc)
         drive.data['delivery'] = {'schema': 2, 'status': 'consumed', 'bundle_id': self.package['bundle_id']}
         self.assertTrue(reclaim_delivery(drive, 'delivery'))
-        self.assertEqual(len(drive.backups), 1)
-        self.assertEqual(drive.backups[0]['bundle_id'], self.package['bundle_id'])
-        self.assertEqual(drive.cleaned, [('backup', 'filter-update-backup.json'),
-                                         ('delivery', 'filter-update.json')])
+        self.assertEqual(drive.cleaned, [('delivery', 'filter-update.json')])
+        self.assertEqual(drive.legacy_backups_trashed, 1)
 
-    def test_consumed_delivery_without_matching_revision_fails_closed(self):
+    def test_legacy_backup_cleanup_failure_does_not_consume_delivery(self):
         drive = FakeDrive(self.package, self.pc)
-        drive.data['delivery'] = {'schema': 2, 'status': 'consumed', 'bundle_id': 'a' * 64}
-        drive.recovery_available = False
-        with self.assertRaisesRegex(ValueError, 'No retained delivery revision'):
-            reclaim_delivery(drive, 'delivery')
-        self.assertEqual(drive.backups, [])
-        self.assertEqual(drive.cleaned, [])
-
-    def test_backup_cleanup_failure_keeps_delivery_pending(self):
-        drive = FakeDrive(self.package, self.pc)
-        drive.fail_cleanup = True
+        drive.fail_trash = True
         with self.assertRaises(PermissionError):
             reclaim_delivery(drive, 'delivery')
         self.assertIn('files', drive.data['delivery'])
-        self.assertEqual(drive.cleaned, [('backup', 'filter-update-backup.json')])
-        self.assertEqual(len(drive.backups), 1)
+        self.assertEqual(drive.cleaned, [])
 
     def test_delivery_cleanup_failure_leaves_consumed_marker_for_retry(self):
         drive = FakeDrive(self.package, self.pc)
@@ -139,7 +117,6 @@ class IndependentSyncTests(unittest.TestCase):
         sync(drive, 'delivery', archive())
         self.assertNotIn('delivery', drive.writes)
         drive.data['delivery'] = {'schema': 2, 'status': 'consumed', 'bundle_id': self.package['bundle_id']}
-        drive.backups = [self.package.copy()]
         drive.data[PC] = {'status': 'error'}
         sync(drive, 'delivery', archive())
         self.assertIn('files', drive.data['delivery'])
@@ -147,14 +124,12 @@ class IndependentSyncTests(unittest.TestCase):
     def test_unchanged_bundle_is_republished_when_pc_acknowledgement_is_stale(self):
         drive = FakeDrive(self.package, {**self.pc, 'checked_at': (self.now - timedelta(hours=3)).isoformat()})
         drive.data['delivery'] = {'schema': 2, 'status': 'consumed', 'bundle_id': self.package['bundle_id']}
-        drive.backups = [self.package.copy()]
         sync(drive, 'delivery', archive())
         self.assertIn('files', drive.data['delivery'])
         self.assertIn('delivery', drive.writes)
     def test_changed_rules_publish_new_bundle(self):
         drive = FakeDrive(self.package, self.pc)
         drive.data['delivery'] = {'schema': 2, 'status': 'consumed', 'bundle_id': 'a'*64}
-        drive.backups = [self.package.copy()]
         sync(drive, 'delivery', archive())
         self.assertEqual(drive.data['delivery']['bundle_id'], self.package['bundle_id'])
         self.assertIn('files', drive.data['delivery'])
