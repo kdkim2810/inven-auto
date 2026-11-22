@@ -49,7 +49,19 @@ class FilterReportTests(unittest.TestCase):
         cloud = {**CLOUD, 'delivery_cleanup_status': 'not_required'}
         text = describe(cloud, self.pc_record(), NOW)
         self.assertIn('최종 성공', text)
-        self.assertIn('백업 없이 Drive 자동 버전 관리 사용', text)
+        self.assertIn('별도 백업·수동 버전 삭제 없이 Google Drive 자동 버전 관리 사용', text)
+
+    def test_report_has_clear_status_and_two_column_summary(self):
+        text = describe(CLOUD, self.pc_record(changed_files=3), NOW)
+        self.assertIn('상태: PC 적용 및 파일 검증 완료', text)
+        self.assertIn('| 확인 항목 | 결과 |', text)
+        self.assertIn('실제 교체 파일', text)
+        self.assertIn('다음 확인', text)
+
+    def test_pending_pc_report_explains_when_application_happens(self):
+        text = describe(CLOUD, None, NOW)
+        self.assertIn('상태: 필터 전달 완료 · PC 적용 확인 대기', text)
+        self.assertIn('PC가 켜지고 Drive 동기화가 끝난 뒤', text)
 
     def test_stale_pc_is_not_reported_as_current(self):
         self.assertIn('적용 예정', describe(CLOUD, self.pc_record(
