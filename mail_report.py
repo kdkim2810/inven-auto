@@ -53,6 +53,7 @@ def plain(value: str) -> str:
     value = re.sub(chr(96) + r"([^" + chr(96) + r"]+)" + chr(96), r"\1", value)
     value = re.sub(r"\*\*([^*]+)\*\*", r"\1", value)
     value = re.sub(r"^\s*[-*]\s+", "", value)
+    value = value.replace("−", "-").replace("–", "-")
     return re.sub(r"\s+", " ", value).strip()
 
 
@@ -193,8 +194,11 @@ def render_png(sections, overall, date_label, output: Path):
         x = pad+20 + index*(cell_w+gap)
         color, tint, status_label = section.palette
         rounded((x, y+52, x+cell_w, y+112), 10, tint)
-        put(x+10, y+61, section.title[:18], font(11, True), color)
-        # Status and summary occupy separate lines; no clipping by fixed slicing.
+        short_title = ("인벤 자동화" if "인벤" in section.title or "출석" in section.title
+                       else "WoW 백업" if "백업" in section.title or "wow" in section.title.lower()
+                       else "PoE 필터" if "poe" in section.title.lower() or "필터" in section.title
+                       else section.title)
+        put(x+10, y+61, short_title, font(11, True), color)
         put(x+10, y+84, status_label, font(11, True), TEXT)
 
     y += summary_h + 16
