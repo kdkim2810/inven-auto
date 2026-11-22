@@ -19,8 +19,8 @@ def reconcile(drive, delivery_id, now=None):
         if not acknowledgement_matches(pc, delivery, now):
             print("PoE delivery remains pending: no fresh exact PC acknowledgement.")
             return False
-    # reclaim_delivery retries delivery revision pruning for an already-consumed
-    # marker; no backup file is required.
+    # reclaim_delivery verifies the exact acknowledgement and consumes the marker.
+    # Old Drive revisions are left to Drive's automatic retention policy.
     complete = reclaim_delivery(drive, delivery_id)
     if not complete:
         print("PoE delivery remains pending.")
@@ -30,10 +30,10 @@ def reconcile(drive, delivery_id, now=None):
         raise ValueError("Cloud status and delivery bundle do not match")
     if drive.metadata(CLOUD, "cloud-status.json")["version"] != cloud_meta["version"]:
         raise ValueError("Cloud status changed during reconciliation")
-    current["delivery_cleanup_status"] = "complete"
+    current["delivery_cleanup_status"] = "not_required"
     current["delivery_cleanup_at"] = now.isoformat()
     drive.write(CLOUD, current)
-    print("PoE delivery reconciled: exact PC hashes acknowledged and Drive-managed version history retained.")
+    print("PoE delivery reconciled: exact PC hashes acknowledged; no backup or manual revision deletion required.")
     return True
 
 
