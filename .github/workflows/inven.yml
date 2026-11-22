@@ -173,8 +173,17 @@ jobs:
         env:
           GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
           GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
           GMAIL_TO: ${{ secrets.GMAIL_TO }}
-        run: python3 gmail_relay_send.py
+        run: |
+          if [ -n "$GMAIL_RELAY_URL" ] && [ -n "$GMAIL_RELAY_TOKEN" ]; then
+            python3 gmail_relay_send.py
+          else
+            echo "Apps Script relay not configured; retaining existing Gmail API sender."
+            python3 gmail_send.py
+          fi
 
       - name: Save sanitized result
         if: ${{ always() && steps.daily.outputs.run == 'true' }}
