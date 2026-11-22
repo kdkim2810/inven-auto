@@ -166,16 +166,24 @@ jobs:
           ISSUE_URL="$(gh issue list --state all --limit 30 --json url,title | python3 -c 'import json,sys; rows=json.load(sys.stdin); title=open("notification-title.txt",encoding="utf-8").read().strip(); print(next((x["url"] for x in rows if x["title"]==title), ""))')"
           REPORT_ISSUE_URL="$ISSUE_URL" python3 mail_report.py --date-label "$(TZ=Asia/Seoul date +'%Y-%m-%d 일일 점검')"
 
-      - name: Send Gmail daily report
+      - name: Send Gmail daily report via Apps Script relay
         id: gmail
         if: ${{ always() && !cancelled() && steps.notice.outputs.notify == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') && steps.render.outcome == 'success' }}
         continue-on-error: true
         env:
+          GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
+          GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
           GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
           GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
           GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
           GMAIL_TO: ${{ secrets.GMAIL_TO }}
-        run: python3 gmail_send.py
+        run: |
+          if [ -n "$GMAIL_RELAY_URL" ] && [ -n "$GMAIL_RELAY_TOKEN" ]; then
+            python3 gmail_relay_send.py
+          else
+            echo "Apps Script relay not configured; retaining existing Gmail API sender."
+            python3 gmail_send.py
+          fi
 
       - name: Save sanitized result
         if: ${{ always() && steps.daily.outputs.run == 'true' }}
