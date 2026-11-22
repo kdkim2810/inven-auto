@@ -73,7 +73,7 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(drive.backups[0]["bundle_id"], self.package["bundle_id"])
         self.assertEqual(drive.writes, ["delivery", CLOUD])
 
-    def test_consumed_marker_finishes_without_revision_delete(self):
+    def test_consumed_marker_retries_revision_cleanup(self):
         drive = FakeDrive(
             self.package,
             {"status": "error"},
@@ -83,8 +83,9 @@ class ReconcileTests(unittest.TestCase):
             "status": "consumed",
             "bundle_id": self.package["bundle_id"],
         }
+        drive.backups = [self.package.copy()]
         self.assertTrue(reconcile(drive, "delivery"))
-        self.assertEqual(drive.cleaned, [])
+        self.assertEqual(drive.cleaned, [('backup', 'filter-update-backup.json'), ('delivery', 'filter-update.json')])
         self.assertEqual(drive.data[CLOUD]["delivery_cleanup_status"], "complete")
 
 
