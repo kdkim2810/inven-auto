@@ -2,14 +2,15 @@ name: Reconcile PoE filter delivery
 
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    # Four runs/day bound runner usage; manual dispatch remains available.
+    - cron: '23 */6 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: inven-daily
+  group: poe-filter-reconcile
   cancel-in-progress: false
 
 jobs:
