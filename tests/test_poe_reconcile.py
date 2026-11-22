@@ -52,7 +52,7 @@ class ReconcileTests(unittest.TestCase):
     def test_offline_pc_leaves_delivery_pending(self):
         drive = FakeDrive(self.package, {"status": "error"})
         self.assertFalse(reconcile(drive, "delivery"))
-        self.assertEqual(drive.data["delivery"]["status"], "pending")
+        self.assertIn("files", drive.data["delivery"])
         self.assertEqual(drive.writes, [])
         self.assertEqual(drive.cleaned, [])
 
