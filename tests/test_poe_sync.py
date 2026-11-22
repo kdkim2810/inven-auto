@@ -73,14 +73,15 @@ class IndependentSyncTests(unittest.TestCase):
                        {'checked_at': (self.now + timedelta(minutes=1)).isoformat()}):
             self.assertFalse(acknowledgement_matches({**self.pc, **change}, self.package, self.now))
 
-    def test_verified_delivery_is_reclaimed_without_republishing(self):
+    def test_consumed_delivery_retries_cleanup_without_republishing(self):
         drive = FakeDrive(self.package, self.pc)
         sync(drive, 'delivery', archive())
         self.assertEqual(drive.data['delivery']['status'], 'consumed')
         self.assertEqual(drive.writes, ['delivery', CLOUD])
-        self.assertEqual(drive.cleaned, [])
+        self.assertEqual(drive.cleaned, [('backup', 'filter-update-backup.json'), ('delivery', 'filter-update.json')])
         self.assertEqual(len(drive.backups), 1)
         sync(drive, 'delivery', archive())
+        self.assertEqual(drive.cleaned, [('backup', 'filter-update-backup.json'), ('delivery', 'filter-update.json'), ('backup', 'filter-update-backup.json'), ('delivery', 'filter-update.json')])
         self.assertEqual(drive.writes, ['delivery', CLOUD, CLOUD])
 
     def test_backup_cleanup_failure_keeps_delivery_pending(self):
@@ -112,6 +113,7 @@ class IndependentSyncTests(unittest.TestCase):
         sync(drive, 'delivery', archive())
         self.assertNotIn('delivery', drive.writes)
         drive.data['delivery'] = {'schema': 2, 'status': 'consumed', 'bundle_id': self.package['bundle_id']}
+        drive.backups = [self.package.copy()]
         drive.data[PC] = {'status': 'error'}
         sync(drive, 'delivery', archive())
         self.assertIn('files', drive.data['delivery'])
@@ -119,6 +121,7 @@ class IndependentSyncTests(unittest.TestCase):
     def test_unchanged_bundle_is_republished_when_pc_acknowledgement_is_stale(self):
         drive = FakeDrive(self.package, {**self.pc, 'checked_at': (self.now - timedelta(hours=3)).isoformat()})
         drive.data['delivery'] = {'schema': 2, 'status': 'consumed', 'bundle_id': self.package['bundle_id']}
+        drive.backups = [self.package.copy()]
         sync(drive, 'delivery', archive())
         self.assertIn('files', drive.data['delivery'])
         self.assertIn('delivery', drive.writes)
