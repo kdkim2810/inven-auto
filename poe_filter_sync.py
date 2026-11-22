@@ -110,6 +110,11 @@ def reclaim_delivery(drive, delivery_id):
     validate_delivery(pending)
     pc = drive.read(PC)
     now = datetime.now(timezone.utc)
+    # A consumed marker is only written after the exact PC acknowledgement. Retry
+    # revision pruning on later runs if a previous cleanup attempt was interrupted.
+    if pending.get('status') == 'consumed':
+        drive.clear_old_revisions(delivery_id)
+        return True
     # Never clear a newer delivery or an acknowledgement of different bytes.
     if pending.get('files') and acknowledgement_matches(pc, pending, now):
         modified = datetime.fromisoformat(before['modifiedTime'].replace('Z', '+00:00'))
@@ -120,9 +125,10 @@ def reclaim_delivery(drive, delivery_id):
         if again['version'] != before['version']:
             raise ValueError('Delivery changed during verification')
         drive.write(delivery_id, {'schema': 2, 'status': 'consumed', 'bundle_id': pending['bundle_id']})
-        cleanup_old_revisions(drive, delivery_id)
+        # This is part of the user's completion condition, not best-effort housekeeping.
+        drive.clear_old_revisions(delivery_id)
         return True
-    return pending.get('status') == 'consumed'
+    return False
 
 
 def sync(drive, delivery_id, archive):
@@ -134,6 +140,10 @@ def sync(drive, delivery_id, archive):
     validate_delivery(pending)
     package, status = build(archive, previous=previous, installed_sound_sha256=SOUND_HASH)
     validate_delivery(package)
+    status['file_hashes'] = {
+        **{item['name']: item['sha256'] for item in package['files']},
+        'coldplay.mp3': package['required_sound_sha256'],
+    }
     now = datetime.now(timezone.utc)
     pc = drive.read(PC)
     reclaim_delivery(drive, delivery_id)
@@ -143,10 +153,14 @@ def sync(drive, delivery_id, archive):
     elif pending.get('status') == 'consumed' and not acknowledgement_matches(pc, package, now):
         # Re-open delivery whenever the acknowledgement is stale or does not prove exact installed bytes.
         drive.write(delivery_id, package)
+    pending = drive.read(delivery_id)
+    status['delivery_cleanup_status'] = 'complete' if pending.get('status') == 'consumed' else 'pending'
+    if status['delivery_cleanup_status'] == 'complete':
+        status['delivery_cleanup_at'] = now.isoformat()
     if drive.metadata(CLOUD, 'cloud-status.json')['version'] != cloud['version']:
         raise ValueError('Cloud status changed during update')
     drive.write(CLOUD, status)
-    cleanup_old_revisions(drive, delivery_id)
+    # Do not prune delivery revisions before the PC has acknowledged this exact bundle.
     print('PoE independent sync: source verified; delivery checked.')
 
 

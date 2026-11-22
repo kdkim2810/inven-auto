@@ -1,0 +1,83 @@
+from datetime import datetime, timedelta, timezone
+import unittest
+
+from poe_filters import build
+from poe_filter_sync import CLOUD, PC, SOUND_HASH
+from poe_filter_reconcile import reconcile
+from test_poe_filters import archive
+
+
+class FakeDrive:
+    def __init__(self, package, pc):
+        self.data = {
+            CLOUD: {"bundle_id": package["bundle_id"]},
+            PC: pc,
+            "delivery": package,
+        }
+        self.writes = []
+        self.cleaned = []
+
+    def metadata(self, file_id, name):
+        return {
+            "version": "1",
+            "modifiedTime": (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat(),
+        }
+
+    def read(self, file_id):
+        return self.data[file_id]
+
+    def write(self, file_id, value):
+        self.data[file_id] = value
+        self.writes.append(file_id)
+
+    def clear_old_revisions(self, file_id):
+        self.cleaned.append(file_id)
+
+
+class ReconcileTests(unittest.TestCase):
+    def setUp(self):
+        self.package, _ = build(archive(), installed_sound_sha256=SOUND_HASH)
+        now = datetime.now(timezone.utc)
+        self.pc = {
+            "status": "ok",
+            "updater_version": 3,
+            "checked_at": now.isoformat(),
+            "bundle_id": self.package["bundle_id"],
+            "installed_hashes": {
+                **{item["name"]: item["sha256"] for item in self.package["files"]},
+                "coldplay.mp3": SOUND_HASH,
+            },
+        }
+
+    def test_offline_pc_leaves_delivery_pending(self):
+        drive = FakeDrive(self.package, {"status": "error"})
+        self.assertFalse(reconcile(drive, "delivery"))
+        self.assertIn("files", drive.data["delivery"])
+        self.assertEqual(drive.writes, [])
+        self.assertEqual(drive.cleaned, [])
+
+    def test_exact_ack_consumes_delivery_and_prunes_revisions(self):
+        drive = FakeDrive(self.package, self.pc)
+        self.assertTrue(reconcile(drive, "delivery"))
+        self.assertEqual(drive.data["delivery"]["status"], "consumed")
+        self.assertEqual(drive.data[CLOUD]["delivery_cleanup_status"], "complete")
+        self.assertEqual(drive.cleaned, ["delivery"])
+        self.assertEqual(drive.writes, ["delivery", CLOUD])
+
+    def test_consumed_marker_retries_failed_revision_cleanup(self):
+        drive = FakeDrive(
+            self.package,
+            {"status": "error"},
+        )
+        drive.data["delivery"] = {
+            "schema": 2,
+            "status": "consumed",
+            "bundle_id": self.package["bundle_id"],
+        }
+        self.assertTrue(reconcile(drive, "delivery"))
+        self.assertEqual(drive.cleaned, ["delivery"])
+        self.assertEqual(drive.data[CLOUD]["delivery_cleanup_status"], "complete")
+
+
+if __name__ == "__main__":
+    unittest.main()

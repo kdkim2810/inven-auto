@@ -11,7 +11,7 @@ LEVEL_NAMES = {3: "Strict", 4: "Very Strict", 5: "Uber Strict"}
 FOLDER = "1AyKygeqYiprmuBI8Uadj4payMi9wMrR0"
 
 
-def describe(cloud, pc, current, pc_wait_outcome="not_run"):
+def describe(cloud, pc, current, pc_wait_outcome=None):
     if not isinstance(cloud, dict) or cloud.get("status") != "ok":
         return "⚠️ **클라우드 원본 확인 실패 또는 결과 없음** · 기존 PC 필터는 유지합니다."
     try:
@@ -47,33 +47,35 @@ def describe(cloud, pc, current, pc_wait_outcome="not_run"):
     except (TypeError, KeyError, ValueError):
         fresh = False
     hashes = pc.get("installed_hashes") if isinstance(pc, dict) else None
+    expected_hashes = cloud.get("file_hashes")
+    hashes_valid = (
+        isinstance(hashes, dict) and isinstance(expected_hashes, dict)
+        and len(hashes) == 4 and hashes == expected_hashes
+        and all(isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) for value in hashes.values())
+    )
     verified_pc = (
-        pc_wait_outcome == "success"
-        and isinstance(pc, dict)
+        isinstance(pc, dict)
         and pc.get("status") == "ok"
         and type(pc.get("updater_version")) is int
         and pc["updater_version"] >= 3
         and pc.get("bundle_id") == cloud["bundle_id"]
-        and fresh
-        and isinstance(hashes, dict)
-        and len(hashes) == 4
-        and all(isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) for value in hashes.values())
+        and fresh and hashes_valid
     )
-    if verified_pc:
-        rows.append("| PC 파일 | 적용 확인 · 4개 파일 해시 및 최신 번들 일치 |")
+    cleanup_complete = cloud.get("delivery_cleanup_status") == "complete"
+    if verified_pc and cleanup_complete:
+        rows.append("| PC 파일 | 최종 성공 · 최신 번들 및 4개 파일 SHA-256 일치 |")
+        rows.append("| Drive 전달 파일 | 이전 전달 데이터 및 revision 정리 완료 |")
         stamp = pc_checked.astimezone(ZoneInfo("Asia/Seoul")).strftime("%m/%d %H:%M (한국)")
         rows.append(f"| PC 마지막 확인 | {stamp} |")
         count = pc.get("changed_files")
         if type(count) is int and 0 <= count <= 4:
             rows.append(f"| PC 최근 교체 | {count}개 파일 |")
         rows.append("| 게임 반영 | 게임 실행 중 교체됐다면 필터 새로고침 필요 |")
+    elif verified_pc:
+        rows.append("| PC 파일 | PC 동기화 및 4개 파일 SHA-256 검증 완료 |")
+        rows.append("| Drive 전달 파일 | 정리 대기 · 완료 전까지 최종 성공으로 판정하지 않음 |")
     else:
-        if pc_wait_outcome == "failure":
-            rows.append("| PC 파일 | 적용 확인 실패 · 메일 발송 전 검증 기한 내 일치하는 PC 응답 없음 |")
-        elif pc_wait_outcome == "skipped":
-            rows.append("| PC 파일 | 검증 생략 · 필터 배포 단계 실패로 PC 적용 확인을 진행하지 못함 |")
-        else:
-            rows.append("| PC 파일 | 적용 확인 실패 · 메일 발송 전 검증 절차가 완료되지 않음 |")
+        rows.append("| PC 파일 | 적용 예정 · PC 동기화 및 4개 파일 SHA-256 검증 대기 |")
         if isinstance(pc, dict) and pc.get("status") == "ok" and not fresh:
             rows.append("| PC 마지막 확인 | 2시간 이상 경과 또는 시각 확인 불가 · PC 실행 후 재확인 |")
         if isinstance(pc, dict) and pc.get("status") == "error":
@@ -81,7 +83,7 @@ def describe(cloud, pc, current, pc_wait_outcome="not_run"):
     return "\n".join(rows)
 
 
-def lookup(current, pc_wait_outcome="not_run"):
+def lookup(current, pc_wait_outcome=None):
     from google.oauth2 import service_account
     from google.auth.transport.requests import AuthorizedSession
     credentials = service_account.Credentials.from_service_account_info(
@@ -108,7 +110,7 @@ def lookup(current, pc_wait_outcome="not_run"):
             if len(response.content) > 20000:
                 raise ValueError("Result file too large")
             return response.json()
-        return describe(read("cloud-status.json"), read("pc-status.json"), current, pc_wait_outcome)
+        return describe(read("cloud-status.json"), read("pc-status.json"), current)
 
 
 def main():
@@ -116,16 +118,12 @@ def main():
     if not report.exists():
         return
     try:
-        result = lookup(datetime.now(timezone.utc), os.environ.get("POE_PC_WAIT_OUTCOME", "not_run"))
+        result = lookup(datetime.now(timezone.utc))
     except Exception as exc:
         print("PoE result lookup:", type(exc).__name__)
         result = "⚠️ **필터 적용 확인 불가** · Drive 연결 또는 결과 파일 확인 필요."
     if os.environ.get("POE_SYNC_OUTCOME") == "failure":
-        if "| PC 파일 | 적용 확인 · 4개 파일 해시 및 최신 번들 일치 |" in result:
-            result = ("⚠️ **GitHub 필터 후처리 단계 오류** · 다만 PC 설치 파일은 마지막으로 확인된 클라우드 준비본과 일치합니다. "
-                      "PC 적용 실패로 판정하지 않습니다. GitHub 실행 로그에서 다운로드·Drive 정리 단계를 확인하세요.\n\n" + result)
-        else:
-            result = "⚠️ **오늘 독립 필터 갱신 실패** · PC 적용을 확인하지 못했습니다. 기존 필터는 유지하고 GitHub 실행의 필터 갱신 단계를 확인하세요.\n\n" + result
+        result = "⚠️ **오늘 클라우드 필터 준비 실패** · 기존 PC 필터는 유지합니다. 다음 예약 실행에서 다시 시도합니다.\n\n" + result
     with report.open("a", encoding="utf-8") as out:
         out.write("\n---\n\n### POE1 필터 자동 갱신\n\n" + result + "\n")
 
