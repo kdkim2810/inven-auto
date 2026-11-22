@@ -90,7 +90,9 @@ class Drive:
         response = self.session.get(API, params={
             'q': f"'{FOLDER}' in parents and name = 'filter-update-backup.json' and trashed = false",
             'fields': 'files(id,name,parents)', 'pageSize': 100}, timeout=30)
-        response.raise_for_status()
+        if not response.ok:
+            print(f"Warning: could not list obsolete backup files ({response.status_code}); continuing without backups.")
+            return
         for item in response.json().get('files', []):
             backup_id = item.get('id')
             if item.get('name') != 'filter-update-backup.json' or item.get('parents') != [FOLDER] or not backup_id:
@@ -98,10 +100,12 @@ class Drive:
             self.metadata(backup_id, 'filter-update-backup.json')
             trashed = self.session.patch(API + backup_id, json={'trashed': True},
                 params={'fields': 'id,name,trashed'}, timeout=30)
-            trashed.raise_for_status()
+            if not trashed.ok:
+                print(f"Warning: could not trash obsolete backup {backup_id} ({trashed.status_code}); continuing without backups.")
+                continue
             result = trashed.json()
             if result.get('id') != backup_id or result.get('trashed') is not True:
-                raise ValueError('Could not confirm removal of legacy backup file')
+                print(f"Warning: Drive did not confirm trashing obsolete backup {backup_id}; continuing without backups.")
 
     def clear_old_revisions(self, file_id, expected_name='filter-update.json'):
         # Only the two explicitly named PoE files in the dedicated folder are eligible.
