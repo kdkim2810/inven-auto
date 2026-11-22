@@ -109,7 +109,7 @@ def parse_report(markdown: str):
             status = "warning" if any(x in text for x in ("확인 필요", "실패", "오류")) else "success"
             summary = clean[0] if clean else "결과 확인"
             details = clean[1:7]
-        sections.append(Section(title, status, summary, details[:7]))
+        sections.append(Section(title, status, summary, details[:10] if ("poe" in title.lower() or "필터" in title) else details[:7]))
 
     if not sections:
         sections = [Section("자동화 결과", "warning", "보고서 내용을 찾지 못했습니다.", ["원본 보고서를 확인하세요."])]
