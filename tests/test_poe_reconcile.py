@@ -15,7 +15,6 @@ class FakeDrive:
             "delivery": package,
         }
         self.writes = []
-        self.cleaned = []
         self.legacy_backups_trashed = 0
 
     def metadata(self, file_id, name):
@@ -33,9 +32,6 @@ class FakeDrive:
 
     def trash_legacy_backups(self):
         self.legacy_backups_trashed += 1
-
-    def clear_old_revisions(self, file_id, expected_name='filter-update.json'):
-        self.cleaned.append((file_id, expected_name))
 
 
 class ReconcileTests(unittest.TestCase):
@@ -64,12 +60,11 @@ class ReconcileTests(unittest.TestCase):
         drive = FakeDrive(self.package, self.pc)
         self.assertTrue(reconcile(drive, "delivery"))
         self.assertEqual(drive.data["delivery"]["status"], "consumed")
-        self.assertEqual(drive.data[CLOUD]["delivery_cleanup_status"], "complete")
-        self.assertEqual(drive.cleaned, [('delivery', 'filter-update.json')])
+        self.assertEqual(drive.data[CLOUD]["delivery_cleanup_status"], "not_required")
         self.assertEqual(drive.legacy_backups_trashed, 1)
         self.assertEqual(drive.writes, ["delivery", CLOUD])
 
-    def test_consumed_marker_retries_revision_cleanup(self):
+    def test_consumed_marker_needs_no_revision_cleanup(self):
         drive = FakeDrive(
             self.package,
             {"status": "error"},
@@ -80,7 +75,6 @@ class ReconcileTests(unittest.TestCase):
             "bundle_id": self.package["bundle_id"],
         }
         self.assertTrue(reconcile(drive, "delivery"))
-        self.assertEqual(drive.cleaned, [('delivery', 'filter-update.json')])
         self.assertEqual(drive.data[CLOUD]["delivery_cleanup_status"], "complete")
 
 
