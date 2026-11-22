@@ -13,34 +13,37 @@ FOLDER = "1AyKygeqYiprmuBI8Uadj4payMi9wMrR0"
 
 def describe(cloud, pc, current, pc_wait_outcome=None):
     if not isinstance(cloud, dict) or cloud.get("status") != "ok":
-        return "⚠️ **클라우드 원본 확인 실패 또는 결과 없음** · 기존 PC 필터는 유지합니다."
+        return "**상태: 확인 필요** · 클라우드 원본 확인에 실패했습니다. 기존 PC 필터는 유지합니다."
     try:
         checked = datetime.fromisoformat(cloud["checked_at"])
         if checked.tzinfo is None or not timedelta(0) <= current - checked <= timedelta(hours=30):
-            return "⚠️ **클라우드 확인 결과가 오래됐거나 시각이 잘못됐습니다.** · 최신 버전 여부를 확정할 수 없습니다."
+            return "**상태: 확인 필요** · 클라우드 확인 결과가 오래됐거나 시각이 잘못됐습니다. 최신 버전 여부를 확정할 수 없습니다."
         version = cloud["source_version"]
         if not isinstance(version, str) or len(version) > 80:
             raise ValueError("Invalid version")
-        version = version.replace("|", "").replace("\n", "")
+        version = version.replace("|", "").replace("\\n", "")
         if not isinstance(cloud.get("bundle_id"), str) or len(cloud["bundle_id"]) != 64:
             raise ValueError("Invalid package")
     except (KeyError, TypeError, ValueError):
-        return "⚠️ **필터 결과 확인 불가** · 결과 기록이 올바르지 않습니다."
-    rows = ["| 항목 | 결과 |", "|---|---|", f"| 클라우드 원본 | 확인 완료 · {version} |"]
-    rows.append("| 자동 실행 | GitHub 수집 → Drive 전달 → Windows 자동 적용 |")
+        return "**상태: 확인 필요** · 필터 결과 기록이 올바르지 않습니다."
+
+    rows = ["| 확인 항목 | 결과 |", "|---|---|",
+            f"| 최신 원본 | 확인 완료 · {version} |"]
     changed = cloud.get("changed")
     if changed is True:
         levels = cloud.get("changed_levels", [])
         names = [name for level, name in LEVEL_NAMES.items() if level in levels]
-        rows.append("| 이번 변경 | " + (", ".join(names) + " 규칙 갱신" if names else "음악 또는 패키지 구성 갱신") + " |")
+        change_text = ", ".join(names) + " 규칙 갱신" if names else "음악 또는 패키지 구성 갱신"
         previous = cloud.get("previous_source_version")
         if isinstance(previous, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,80}", previous) and previous != version:
-            rows.append(f"| 원본 버전 | {previous} → {version} |")
+            change_text += f" · {previous} → {version}"
     elif changed is False:
-        rows.append("| 이번 변경 | 없음 · 기존 필터 유지 |")
+        change_text = "변경 없음 · 기존 필터 유지"
     else:
-        rows.append("| 이번 변경 | 비교 기록 없음 |")
-    rows.append("| 음악 적용 대상 | 네버싱크 고가 화폐·카드 등급 |")
+        change_text = "비교 기록 없음"
+    rows.append(f"| 이번 업데이트 | {change_text} |")
+    rows.append("| 사운드 | PC에 보관된 네버싱크 고가 화폐·카드 알림 파일 사용 |")
+
     try:
         pc_checked = datetime.fromisoformat(pc["checked_at"])
         fresh = pc_checked.tzinfo is not None and timedelta(0) <= current - pc_checked <= timedelta(hours=2)
@@ -63,24 +66,29 @@ def describe(cloud, pc, current, pc_wait_outcome=None):
     )
     cleanup_complete = cloud.get("delivery_cleanup_status") in ("complete", "not_required")
     if verified_pc and cleanup_complete:
-        rows.append("| PC 파일 | 최종 성공 · 최신 번들 및 4개 파일 SHA-256 일치 |")
-        rows.append("| Drive 전달 파일 | PC 적용 확인 완료 · 백업 없이 Drive 자동 버전 관리 사용 |")
-        stamp = pc_checked.astimezone(ZoneInfo("Asia/Seoul")).strftime("%m/%d %H:%M (한국)")
-        rows.append(f"| PC 마지막 확인 | {stamp} |")
+        headline = "**상태: PC 적용 및 파일 검증 완료**"
+        rows.append("| PC 적용 | 완료 · 최신 전달본과 설치 파일 4개의 SHA-256 일치 |")
+        rows.append("| 전달 파일 관리 | 별도 백업·수동 버전 삭제 없이 Google Drive 자동 버전 관리 사용 |")
+        stamp = pc_checked.astimezone(ZoneInfo("Asia/Seoul")).strftime("%Y-%m-%d %H:%M (한국)")
+        rows.append(f"| PC 검증 시각 | {stamp} |")
         count = pc.get("changed_files")
         if type(count) is int and 0 <= count <= 4:
-            rows.append(f"| PC 최근 교체 | {count}개 파일 |")
-        rows.append("| 게임 반영 | 게임 실행 중 교체됐다면 필터 새로고침 필요 |")
+            rows.append(f"| 실제 교체 파일 | {count}/4개 |")
+        game_note = "게임 실행 중 교체됐다면 필터 새로고침이 필요합니다."
     elif verified_pc:
-        rows.append("| PC 파일 | PC 동기화 및 4개 파일 SHA-256 검증 완료 |")
-        rows.append("| Drive 전달 파일 | 정리 대기 · 완료 전까지 최종 성공으로 판정하지 않음 |")
+        headline = "**상태: PC 파일 검증 완료 · 전달 처리 대기**"
+        rows.append("| PC 적용 | 최신 전달본과 설치 파일 4개의 SHA-256 일치 |")
+        rows.append("| 전달 파일 관리 | 처리 완료 확인 대기 |")
+        game_note = "게임 실행 중 교체됐다면 필터 새로고침이 필요합니다."
     else:
-        rows.append("| PC 파일 | 적용 예정 · PC 동기화 및 4개 파일 SHA-256 검증 대기 |")
+        headline = "**상태: 필터 전달 완료 · PC 적용 확인 대기**"
+        rows.append("| PC 적용 | 적용 예정 · PC 동기화 및 설치 파일 4개 검증 대기 |")
         if isinstance(pc, dict) and pc.get("status") == "ok" and not fresh:
-            rows.append("| PC 마지막 확인 | 2시간 이상 경과 또는 시각 확인 불가 · PC 실행 후 재확인 |")
+            rows.append("| 이전 PC 확인 | 2시간 경과 또는 시각 확인 불가 · 다음 PC 실행 후 재확인 |")
         if isinstance(pc, dict) and pc.get("status") == "error":
-            rows.append("| PC 작업 | 갱신 오류 기록 있음 · 기존 정상 파일 유지 여부와 로컬 로그 확인 |")
-    return "\n".join(rows)
+            rows.append("| PC 작업 | 갱신 오류 기록 있음 · 기존 정상 파일 유지 여부와 로컬 로그 확인 필요 |")
+        game_note = "PC가 켜지고 Drive 동기화가 끝난 뒤 자동 적용·검증됩니다. 완료 전까지 성공으로 간주하지 않습니다."
+    return "\n".join([headline, "", "\n".join(rows), "", "**다음 확인:** " + game_note])
 
 
 def lookup(current, pc_wait_outcome=None):
