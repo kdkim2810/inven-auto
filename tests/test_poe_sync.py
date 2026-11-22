@@ -27,6 +27,7 @@ class FakeDrive:
 
     def write_previous_backup(self, package):
         self.backups.append(package.copy())
+        self.clear_old_revisions('backup', 'filter-update-backup.json')
 
     def find_previous_backup(self):
         return 'backup' if self.backups else None
