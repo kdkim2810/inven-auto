@@ -56,15 +56,15 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(drive.writes, [])
         self.assertEqual(drive.cleaned, [])
 
-    def test_exact_ack_consumes_delivery_and_prunes_revisions(self):
+    def test_exact_ack_consumes_delivery_and_retains_drive_history(self):
         drive = FakeDrive(self.package, self.pc)
         self.assertTrue(reconcile(drive, "delivery"))
         self.assertEqual(drive.data["delivery"]["status"], "consumed")
         self.assertEqual(drive.data[CLOUD]["delivery_cleanup_status"], "complete")
-        self.assertEqual(drive.cleaned, ["delivery"])
+        self.assertEqual(drive.cleaned, [])
         self.assertEqual(drive.writes, ["delivery", CLOUD])
 
-    def test_consumed_marker_retries_failed_revision_cleanup(self):
+    def test_consumed_marker_finishes_without_revision_delete(self):
         drive = FakeDrive(
             self.package,
             {"status": "error"},
