@@ -28,6 +28,9 @@ class FakeDrive:
     def write_previous_backup(self, package):
         self.backups.append(package.copy())
 
+    def write_previous_backup(self, package):
+        self.backups.append(package.copy())
+
     def clear_old_revisions(self, file_id):
         self.cleaned.append(file_id)
         if self.fail_cleanup:
