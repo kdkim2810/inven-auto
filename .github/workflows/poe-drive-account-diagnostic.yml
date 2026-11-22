@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/poe-drive-account-diagnostic.yml'
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize]
   workflow_dispatch:
 
 permissions:
