@@ -1,1 +1,1 @@
-playwright==1.58.0
+playwright==1.58.0\nPillow>=10.0.0\nrequests>=2.31.0\n
