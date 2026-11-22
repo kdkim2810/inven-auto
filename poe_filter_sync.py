@@ -110,6 +110,61 @@ class Drive:
         self.clear_old_revisions(backup_id, 'filter-update-backup.json')
         return backup_id
 
+    def recover_previous_delivery(self, file_id, expected_bundle_id):
+        """Recover the package immediately preceding a consumed marker, if Drive retained it."""
+        head = self.metadata(file_id, 'filter-update.json')['headRevisionId']
+        token = None
+        revisions = []
+        while True:
+            params = {'fields': 'nextPageToken,revisions(id,modifiedTime,keepForever)', 'pageSize': 1000}
+            if token:
+                params['pageToken'] = token
+            response = self.session.get(API + file_id + '/revisions', params=params, timeout=30)
+            response.raise_for_status()
+            page = response.json()
+            revisions.extend(page.get('revisions', []))
+            token = page.get('nextPageToken')
+            if not token:
+                break
+        revisions = sorted(
+            (item for item in revisions if item.get('id') != head),
+            key=lambda item: item.get('modifiedTime', ''),
+            reverse=True,
+        )
+        for revision in revisions:
+            revision_id = revision['id']
+            marked_here = not revision.get('keepForever', False)
+            if marked_here:
+                response = self.session.patch(
+                    API + file_id + '/revisions/' + revision_id,
+                    json={'keepForever': True},
+                    params={'fields': 'id,keepForever'},
+                    timeout=30,
+                )
+                response.raise_for_status()
+            try:
+                response = self.session.get(
+                    API + file_id + '/revisions/' + revision_id,
+                    params={'alt': 'media'},
+                    timeout=30,
+                )
+                response.raise_for_status()
+                package = json.loads(response.content.decode('utf-8-sig'))
+                validate_delivery(package)
+                if package.get('status') != 'consumed' and package.get('bundle_id') == expected_bundle_id:
+                    return package
+            except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+                pass
+            if marked_here:
+                response = self.session.patch(
+                    API + file_id + '/revisions/' + revision_id,
+                    json={'keepForever': False},
+                    params={'fields': 'id,keepForever'},
+                    timeout=30,
+                )
+                response.raise_for_status()
+        raise ValueError('No retained delivery revision matches the consumed bundle; refusing to invent a backup')
+
     def clear_old_revisions(self, file_id, expected_name='filter-update.json'):
         # Only the two explicitly named PoE files in the dedicated folder are eligible.
         head = self.metadata(file_id, expected_name)['headRevisionId']
@@ -141,7 +196,14 @@ def reclaim_delivery(drive, delivery_id):
     if pending.get('status') == 'consumed':
         backup_id = drive.find_previous_backup()
         if not backup_id:
-            raise ValueError('Consumed delivery has no rollback backup')
+            # Older deployments could have written the consumed marker before
+            # creating the fixed backup file. Recover only an exact matching
+            # package from Drive's immediately preceding revision history.
+            recovered = drive.recover_previous_delivery(delivery_id, pending['bundle_id'])
+            drive.write_previous_backup(recovered)
+            backup_id = drive.find_previous_backup()
+            if not backup_id:
+                raise ValueError('Recovered package was not persisted to the rollback backup')
         drive.clear_old_revisions(backup_id, 'filter-update-backup.json')
         drive.clear_old_revisions(delivery_id, 'filter-update.json')
         return True
