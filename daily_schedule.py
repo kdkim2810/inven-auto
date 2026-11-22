@@ -113,7 +113,7 @@ def output(**values):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('command', choices=['gate', 'finish', 'notify'])
+    parser.add_argument('command', choices=['gate', 'finish', 'notify', 'sent'])
     args = parser.parse_args()
     current = now()
     mode = os.getenv('RUN_MODE', 'full')
@@ -156,17 +156,22 @@ def main():
         output(notify=bool(state['notice']))
         return
     if not plan['managed']:
-        gh('issue', 'create', '--title', Path('notification-title.txt').read_text().strip(),
-           '--body-file', 'notification-report.md', '--assignee', os.environ['GITHUB_REPOSITORY_OWNER'])
+        if args.command == 'notify':
+            gh('issue', 'create', '--title', Path('notification-title.txt').read_text().strip(),
+               '--body-file', 'notification-report.md', '--assignee', os.environ['GITHUB_REPOSITORY_OWNER'])
         return
     state = json.loads(STATE.read_text())
     if not state.get('notice'):
         return
-    # Routine success/recovery results are delivered only by the Gmail report.
-    # Persist the cleared notice state as an Actions artifact before sending mail;
-    # this replaces the old success-Issue marker without generating GitHub email.
-    state['notice'] = None
-    STATE.write_text(json.dumps(state))
+    if args.command == 'sent':
+        # Acknowledge the notice only after Gmail confirms successful delivery.
+        state['notice'] = None
+        state['notice_sent_at'] = now().isoformat(timespec='seconds')
+        STATE.write_text(json.dumps(state))
+        print('GMAIL_NOTICE_ACKNOWLEDGED')
+        return
+    # Keep the notice pending until the Gmail sender succeeds. If rendering or
+    # delivery fails, the next hourly run retries the same report without rerunning site actions.
 
 
 if __name__ == '__main__':
