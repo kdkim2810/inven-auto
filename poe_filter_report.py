@@ -21,7 +21,7 @@ def describe(cloud, pc, current, pc_wait_outcome=None):
         version = cloud["source_version"]
         if not isinstance(version, str) or len(version) > 80:
             raise ValueError("Invalid version")
-        version = version.replace("|", "").replace("\\n", "")
+        version = version.replace("|", "").replace("\n", "")
         if not isinstance(cloud.get("bundle_id"), str) or len(cloud["bundle_id"]) != 64:
             raise ValueError("Invalid package")
     except (KeyError, TypeError, ValueError):
