@@ -169,8 +169,11 @@ def main():
     if not any(marker in issue.get('body', '') for issue in matches):
         with open('notification-report.md', 'a') as stream:
             stream.write('\n' + marker + '\n')
+        # Keep the detailed GitHub issue for audit/idempotency, but do not
+        # assign routine success notices: the daily Gmail report is the user's
+        # single success notification channel.
         gh('issue', 'create', '--title', Path('notification-title.txt').read_text().strip(),
-           '--body-file', 'notification-report.md', '--assignee', os.environ['GITHUB_REPOSITORY_OWNER'])
+           '--body-file', 'notification-report.md')
     state['notice'] = None
     STATE.write_text(json.dumps(state))
 
