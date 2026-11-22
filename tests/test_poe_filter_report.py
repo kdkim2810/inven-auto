@@ -26,7 +26,7 @@ class FilterReportTests(unittest.TestCase):
         self.assertIn('갱신 오류 기록', describe(CLOUD, self.pc_record(status='error'), NOW))
 
     def test_success_requires_pre_email_wait_and_exact_pc_record(self):
-        self.assertIn('최종 성공', describe(CLOUD, self.pc_record(), NOW))
+        self.assertIn('PC 적용 및 파일 검증 완료', describe(CLOUD, self.pc_record(), NOW))
         self.assertIn('적용 예정', describe(CLOUD, self.pc_record(updater_version=2), NOW))
         self.assertIn('적용 예정', describe(CLOUD, self.pc_record(installed_hashes={}), NOW))
         self.assertIn('적용 예정', describe(CLOUD, self.pc_record(installed_hashes={
@@ -42,13 +42,13 @@ class FilterReportTests(unittest.TestCase):
     def test_pc_hash_match_without_drive_cleanup_is_not_final_success(self):
         cloud = {**CLOUD, 'delivery_cleanup_status': 'pending'}
         text = describe(cloud, self.pc_record(), NOW)
-        self.assertIn('정리 대기', text)
-        self.assertNotIn('| PC 파일 | 최종 성공', text)
+        self.assertIn('PC 파일 검증 완료 · 전달 처리 대기', text)
+        self.assertNotIn('상태: PC 적용 및 파일 검증 완료', text)
 
     def test_no_manual_revision_cleanup_is_final_when_drive_manages_retention(self):
         cloud = {**CLOUD, 'delivery_cleanup_status': 'not_required'}
         text = describe(cloud, self.pc_record(), NOW)
-        self.assertIn('최종 성공', text)
+        self.assertIn('PC 적용 및 파일 검증 완료', text)
         self.assertIn('별도 백업·수동 버전 삭제 없이 Google Drive 자동 버전 관리 사용', text)
 
     def test_report_has_clear_status_and_two_column_summary(self):
