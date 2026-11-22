@@ -129,6 +129,7 @@ class IndependentSyncTests(unittest.TestCase):
     def test_changed_rules_publish_new_bundle(self):
         drive = FakeDrive(self.package, self.pc)
         drive.data['delivery'] = {'schema': 2, 'status': 'consumed', 'bundle_id': 'a'*64}
+        drive.backups = [self.package.copy()]
         sync(drive, 'delivery', archive())
         self.assertEqual(drive.data['delivery']['bundle_id'], self.package['bundle_id'])
         self.assertIn('files', drive.data['delivery'])
