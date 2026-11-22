@@ -60,7 +60,7 @@ class ReconcileTests(unittest.TestCase):
         self.assertTrue(reconcile(drive, "delivery"))
         self.assertEqual(drive.data["delivery"]["status"], "consumed")
         self.assertEqual(drive.data[CLOUD]["delivery_cleanup_status"], "not_required")
-        self.assertEqual(drive.legacy_backups_trashed, 1)
+        self.assertEqual(drive.legacy_backups_trashed, 0)
         self.assertEqual(drive.writes, ["delivery", CLOUD])
 
     def test_consumed_marker_needs_no_revision_cleanup(self):
