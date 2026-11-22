@@ -27,21 +27,38 @@ def describe(cloud, pc, current, pc_wait_outcome=None):
     except (KeyError, TypeError, ValueError):
         return "**상태: 확인 필요** · 필터 결과 기록이 올바르지 않습니다."
 
+    checked_local = checked.astimezone(ZoneInfo("Asia/Seoul"))
+    checked_label = checked_local.strftime("%Y-%m-%d %H:%M (한국)")
     rows = ["| 확인 항목 | 결과 |", "|---|---|",
-            f"| 최신 원본 | 확인 완료 · {version} |"]
+            f"| 원본 버전 | {version} |",
+            f"| 업데이트 확인 시각 | {checked_label} |"]
     changed = cloud.get("changed")
+    previous = cloud.get("previous_source_version")
+    previous_valid = isinstance(previous, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,80}", previous)
     if changed is True:
         levels = cloud.get("changed_levels", [])
         names = [name for level, name in LEVEL_NAMES.items() if level in levels]
-        change_text = ", ".join(names) + " 규칙 갱신" if names else "음악 또는 패키지 구성 갱신"
-        previous = cloud.get("previous_source_version")
-        if isinstance(previous, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,80}", previous) and previous != version:
-            change_text += f" · {previous} → {version}"
+        change_text = ", ".join(names) + " 규칙 변경" if names else "필터 규칙 외 패키지 구성 변경"
+        if previous_valid and previous != version:
+            version_text = f"{previous} → {version}"
+        elif previous_valid:
+            version_text = f"{version} (버전 표기는 동일하지만 규칙 변경 감지)"
+        else:
+            version_text = f"{version} (이전 버전 기록 없음)"
+        changed_files = [f"{name}.filter" for level, name in LEVEL_NAMES.items() if level in levels]
+        rows.append(f"| 버전 비교 | {version_text} |")
+        rows.append(f"| 실제 변경 파일 | {', '.join(changed_files) if changed_files else '필터 파일 변경 없음 · 사운드/패키지 변경'} |")
+        rows.append(f"| 규칙 변경 | {change_text} |")
+        rows.append("| 변경 판정 | 직전 클라우드 패키지와 SHA-256 비교 결과 변경 감지 |")
     elif changed is False:
-        change_text = "변경 없음 · 기존 필터 유지"
+        rows.append(f"| 버전 비교 | {previous + ' → ' + version if previous_valid and previous != version else version} |")
+        rows.append("| 실제 변경 파일 | 없음 |")
+        rows.append("| 규칙 변경 | 변경 없음 · 기존 필터 유지 |")
+        rows.append("| 변경 판정 | 직전 클라우드 패키지와 비교해 동일 |")
     else:
-        change_text = "비교 기록 없음"
-    rows.append(f"| 이번 업데이트 | {change_text} |")
+        rows.append("| 버전 비교 | 이전 비교 기록 없음 |")
+        rows.append("| 실제 변경 파일 | 확인 불가 |")
+        rows.append("| 규칙 변경 | 비교 기록 없음 |")
     rows.append("| 사운드 | PC에 보관된 네버싱크 고가 화폐·카드 알림 파일 사용 |")
 
     try:
