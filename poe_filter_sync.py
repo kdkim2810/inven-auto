@@ -108,37 +108,71 @@ class Drive:
                 print(f"Warning: Drive did not confirm trashing obsolete backup {backup_id}; continuing without backups.")
 
     def clear_old_revisions(self, file_id, expected_name='filter-update.json'):
-        # Only the two explicitly named PoE files in the dedicated folder are eligible.
-        head = self.metadata(file_id, expected_name)['headRevisionId']
-        token = None
-        revisions = []
-        while True:
-            params = {'fields': 'nextPageToken,revisions(id)', 'pageSize': 1000}
-            if token:
-                params['pageToken'] = token
-            response = self.session.get(API + file_id + '/revisions', params=params, timeout=30)
-            response.raise_for_status()
-            page = response.json()
-            revisions.extend(page.get('revisions', []))
-            token = page.get('nextPageToken')
-            if not token:
-                break
+        # Only the explicitly named delivery file in the dedicated folder is eligible.
+        head = self.metadata(file_id, expected_name).get('headRevisionId')
+        if not head:
+            raise ValueError('Drive did not return a head revision; refusing revision cleanup')
+
+        def list_revisions():
+            token = None
+            found = []
+            while True:
+                params = {'fields': 'nextPageToken,revisions(id,keepForever)', 'pageSize': 1000}
+                if token:
+                    params['pageToken'] = token
+                response = self.session.get(API + file_id + '/revisions', params=params, timeout=30)
+                response.raise_for_status()
+                page = response.json()
+                found.extend(page.get('revisions', []))
+                token = page.get('nextPageToken')
+                if not token:
+                    return found
+
+        revisions = list_revisions()
+        ids = {item.get('id') for item in revisions}
+        if head not in ids:
+            raise RuntimeError('Drive revision listing did not include the current head; refusing cleanup')
+
+        removed = 0
         for revision in revisions:
-            if revision['id'] != head:
-                response = self.session.delete(API + file_id + '/revisions/' + revision['id'], timeout=30)
-                if not response.ok:
-                    try:
-                        error = response.json().get('error', {})
-                        reason = ', '.join(item.get('reason', '') for item in error.get('errors', []) if item.get('reason'))
-                        message = error.get('message', response.text)
-                    except (ValueError, AttributeError):
-                        reason, message = '', response.text
-                    detail = f"Drive revision delete failed ({response.status_code})"
-                    if reason:
-                        detail += f" [{reason}]"
-                    if message:
-                        detail += f": {message[:500]}"
-                    raise RuntimeError(detail)
+            revision_id = revision.get('id')
+            if not revision_id or revision_id == head:
+                continue
+            # Drive requires old blob revisions to be Keep Forever before the
+            # revisions.delete endpoint will permanently remove them.
+            if not revision.get('keepForever'):
+                pinned = self.session.patch(
+                    API + file_id + '/revisions/' + revision_id,
+                    json={'keepForever': True},
+                    params={'fields': 'id,keepForever'}, timeout=30)
+                pinned.raise_for_status()
+                pin_result = pinned.json()
+                if pin_result.get('id') != revision_id or pin_result.get('keepForever') is not True:
+                    raise RuntimeError('Drive did not confirm Keep Forever before revision deletion')
+            response = self.session.delete(API + file_id + '/revisions/' + revision_id, timeout=30)
+            if not response.ok:
+                try:
+                    error = response.json().get('error', {})
+                    reason = ', '.join(item.get('reason', '') for item in error.get('errors', []) if item.get('reason'))
+                    message = error.get('message', response.text)
+                except (ValueError, AttributeError):
+                    reason, message = '', response.text
+                detail = f"Drive revision delete failed ({response.status_code})"
+                if reason:
+                    detail += f" [{reason}]"
+                if message:
+                    detail += f": {message[:500]}"
+                raise RuntimeError(detail)
+            removed += 1
+
+        remaining = list_revisions()
+        remaining_ids = {item.get('id') for item in remaining}
+        final_meta = self.metadata(file_id, expected_name)
+        if final_meta.get('headRevisionId') != head or remaining_ids != {head}:
+            raise RuntimeError(
+                f'Drive revision cleanup verification failed: expected only head {head}; '
+                f'found {sorted(str(item) for item in remaining_ids)}')
+        print(f'Drive revision cleanup verified: {expected_name}; deleted={removed}; remaining=1')
 
 
 def reclaim_delivery(drive, delivery_id):
