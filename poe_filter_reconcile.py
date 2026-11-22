@@ -19,8 +19,8 @@ def reconcile(drive, delivery_id, now=None):
         if not acknowledgement_matches(pc, delivery, now):
             print("PoE delivery remains pending: no fresh exact PC acknowledgement.")
             return False
-    # reclaim_delivery also retries backup and delivery revision pruning for
-    # an already-consumed marker, so cleanup failures cannot be reported done.
+    # reclaim_delivery retries delivery revision pruning for an already-consumed
+    # marker; no backup file is required.
     complete = reclaim_delivery(drive, delivery_id)
     if not complete:
         print("PoE delivery remains pending.")

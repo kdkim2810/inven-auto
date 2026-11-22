@@ -16,7 +16,7 @@ class FakeDrive:
         }
         self.writes = []
         self.cleaned = []
-        self.backups = []
+        self.legacy_backups_trashed = 0
 
     def metadata(self, file_id, name):
         return {
@@ -31,12 +31,8 @@ class FakeDrive:
         self.data[file_id] = value
         self.writes.append(file_id)
 
-    def write_previous_backup(self, package):
-        self.backups.append(package.copy())
-        self.clear_old_revisions('backup', 'filter-update-backup.json')
-
-    def find_previous_backup(self):
-        return 'backup' if self.backups else None
+    def trash_legacy_backups(self):
+        self.legacy_backups_trashed += 1
 
     def clear_old_revisions(self, file_id, expected_name='filter-update.json'):
         self.cleaned.append((file_id, expected_name))
@@ -64,14 +60,13 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(drive.writes, [])
         self.assertEqual(drive.cleaned, [])
 
-    def test_exact_ack_consumes_delivery_and_retains_drive_history(self):
+    def test_exact_ack_consumes_delivery_without_backup(self):
         drive = FakeDrive(self.package, self.pc)
         self.assertTrue(reconcile(drive, "delivery"))
         self.assertEqual(drive.data["delivery"]["status"], "consumed")
         self.assertEqual(drive.data[CLOUD]["delivery_cleanup_status"], "complete")
-        self.assertEqual(drive.cleaned, [('backup', 'filter-update-backup.json'), ('delivery', 'filter-update.json')])
-        self.assertEqual(len(drive.backups), 1)
-        self.assertEqual(drive.backups[0]["bundle_id"], self.package["bundle_id"])
+        self.assertEqual(drive.cleaned, [('delivery', 'filter-update.json')])
+        self.assertEqual(drive.legacy_backups_trashed, 1)
         self.assertEqual(drive.writes, ["delivery", CLOUD])
 
     def test_consumed_marker_retries_revision_cleanup(self):
@@ -84,9 +79,8 @@ class ReconcileTests(unittest.TestCase):
             "status": "consumed",
             "bundle_id": self.package["bundle_id"],
         }
-        drive.backups = [self.package.copy()]
         self.assertTrue(reconcile(drive, "delivery"))
-        self.assertEqual(drive.cleaned, [('backup', 'filter-update-backup.json'), ('delivery', 'filter-update.json')])
+        self.assertEqual(drive.cleaned, [('delivery', 'filter-update.json')])
         self.assertEqual(drive.data[CLOUD]["delivery_cleanup_status"], "complete")
 
 
