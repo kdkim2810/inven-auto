@@ -148,7 +148,7 @@ class DailyScheduleTests(unittest.TestCase):
             Path('notification-title.txt').write_text('실패 알림')
             daily.main()
             gh.assert_not_called()
-            self.assertIsNone(json.loads(Path('daily-state.json').read_text())['notice'])
+            self.assertEqual(json.loads(Path('daily-state.json').read_text())['notice'], 'initial')
 
 if __name__ == '__main__':
     unittest.main()
