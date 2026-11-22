@@ -184,6 +184,7 @@ jobs:
         id: render
         if: ${{ always() && !cancelled() && steps.notice.outputs.notify == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') }}
         env:
+          GH_TOKEN: ${{ github.token }}
           REPORT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           sudo apt-get update
