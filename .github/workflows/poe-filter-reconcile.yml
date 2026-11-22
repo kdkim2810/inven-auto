@@ -3,6 +3,7 @@ name: Reconcile PoE filter delivery
 on:
   schedule:
     # Four runs/day bound runner usage; manual dispatch remains available.
+    - cron: '*/2 * * * *' # temporary live deletion verification
     - cron: '23 */6 * * *'
   workflow_dispatch:
   push:
