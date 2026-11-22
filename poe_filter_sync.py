@@ -85,97 +85,23 @@ class Drive:
                 detail += f": {message[:500]}"
             raise RuntimeError(detail)
 
-    def find_previous_backup(self):
+    def trash_legacy_backups(self):
+        """Remove obsolete backup files left by earlier versions of the workflow."""
         response = self.session.get(API, params={
             'q': f"'{FOLDER}' in parents and name = 'filter-update-backup.json' and trashed = false",
-            'fields': 'files(id,name,parents)', 'pageSize': 10}, timeout=30)
+            'fields': 'files(id,name,parents)', 'pageSize': 100}, timeout=30)
         response.raise_for_status()
-        matches = response.json().get('files', [])
-        if len(matches) > 1:
-            raise ValueError('Duplicate PoE backup files; refusing unsafe rotation')
-        if not matches:
-            return None
-        backup_id = matches[0].get('id')
-        self.metadata(backup_id, 'filter-update-backup.json')
-        return backup_id
-
-    def write_previous_backup(self, package):
-        """Write the last acknowledged package and prune older backup revisions."""
-        validate_delivery(package)
-        if package.get('status') == 'consumed':
-            raise ValueError('Cannot back up a consumed marker')
-        backup_id = self.find_previous_backup()
-        if not backup_id:
-            response = self.session.post(API, json={
-                'name': 'filter-update-backup.json',
-                'mimeType': 'application/json',
-                'parents': [FOLDER],
-            }, params={'fields': 'id,name,parents'}, timeout=30)
-            response.raise_for_status()
-            created = response.json()
-            if created.get('name') != 'filter-update-backup.json' or created.get('parents') != [FOLDER]:
-                raise ValueError('Drive created an unexpected backup target')
-            backup_id = created['id']
+        for item in response.json().get('files', []):
+            backup_id = item.get('id')
+            if item.get('name') != 'filter-update-backup.json' or item.get('parents') != [FOLDER] or not backup_id:
+                raise ValueError('Unexpected legacy backup target; refusing to modify it')
             self.metadata(backup_id, 'filter-update-backup.json')
-        self.write(backup_id, package)
-        # A cleanup failure is fatal to reclamation; the delivery is not consumed.
-        self.clear_old_revisions(backup_id, 'filter-update-backup.json')
-        return backup_id
-
-    def recover_previous_delivery(self, file_id, expected_bundle_id):
-        """Recover the package immediately preceding a consumed marker, if Drive retained it."""
-        head = self.metadata(file_id, 'filter-update.json')['headRevisionId']
-        token = None
-        revisions = []
-        while True:
-            params = {'fields': 'nextPageToken,revisions(id,modifiedTime,keepForever)', 'pageSize': 1000}
-            if token:
-                params['pageToken'] = token
-            response = self.session.get(API + file_id + '/revisions', params=params, timeout=30)
-            response.raise_for_status()
-            page = response.json()
-            revisions.extend(page.get('revisions', []))
-            token = page.get('nextPageToken')
-            if not token:
-                break
-        revisions = sorted(
-            (item for item in revisions if item.get('id') != head),
-            key=lambda item: item.get('modifiedTime', ''),
-            reverse=True,
-        )
-        for revision in revisions:
-            revision_id = revision['id']
-            marked_here = not revision.get('keepForever', False)
-            if marked_here:
-                response = self.session.patch(
-                    API + file_id + '/revisions/' + revision_id,
-                    json={'keepForever': True},
-                    params={'fields': 'id,keepForever'},
-                    timeout=30,
-                )
-                response.raise_for_status()
-            try:
-                response = self.session.get(
-                    API + file_id + '/revisions/' + revision_id,
-                    params={'alt': 'media'},
-                    timeout=30,
-                )
-                response.raise_for_status()
-                package = json.loads(response.content.decode('utf-8-sig'))
-                validate_delivery(package)
-                if package.get('status') != 'consumed' and package.get('bundle_id') == expected_bundle_id:
-                    return package
-            except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
-                pass
-            if marked_here:
-                response = self.session.patch(
-                    API + file_id + '/revisions/' + revision_id,
-                    json={'keepForever': False},
-                    params={'fields': 'id,keepForever'},
-                    timeout=30,
-                )
-                response.raise_for_status()
-        raise ValueError('No retained delivery revision matches the consumed bundle; refusing to invent a backup')
+            trashed = self.session.patch(API + backup_id, json={'trashed': True},
+                params={'fields': 'id,name,trashed'}, timeout=30)
+            trashed.raise_for_status()
+            result = trashed.json()
+            if result.get('id') != backup_id or result.get('trashed') is not True:
+                raise ValueError('Could not confirm removal of legacy backup file')
 
     def clear_old_revisions(self, file_id, expected_name='filter-update.json'):
         # Only the two explicitly named PoE files in the dedicated folder are eligible.
@@ -215,21 +141,12 @@ def reclaim_delivery(drive, delivery_id):
     before = drive.metadata(delivery_id, 'filter-update.json')
     pending = drive.read(delivery_id)
     validate_delivery(pending)
-    # A consumed marker means acknowledgement was already verified. Retry both
-    # revision-pruning steps before reporting completion.
+    # Backups are no longer part of this workflow. Remove only obsolete backup
+    # files with the exact legacy name inside the dedicated PoE folder.
+    drive.trash_legacy_backups()
+    # A consumed marker means acknowledgement was already verified. Keep only
+    # its current head revision; retry pruning on every reconciliation run.
     if pending.get('status') == 'consumed':
-        backup_id = drive.find_previous_backup()
-        if not backup_id:
-            # Older deployments could have written the consumed marker before
-            # creating the fixed backup file. Recover only an exact matching
-            # package from Drive's immediately preceding revision history.
-            recovered = drive.recover_previous_delivery(delivery_id, pending['bundle_id'])
-            drive.write_previous_backup(recovered)
-            backup_id = drive.find_previous_backup()
-            if not backup_id:
-                raise ValueError('Recovered package was not persisted to the rollback backup')
-        else:
-            drive.clear_old_revisions(backup_id, 'filter-update-backup.json')
         drive.clear_old_revisions(delivery_id, 'filter-update.json')
         return True
 
@@ -244,12 +161,9 @@ def reclaim_delivery(drive, delivery_id):
         again = drive.metadata(delivery_id, 'filter-update.json')
         if again['version'] != before['version']:
             raise ValueError('Delivery changed during verification')
-        # First preserve the exact acknowledged package and prune older backup
-        # revisions. If this fails, the delivery remains pending and is not consumed.
-        drive.write_previous_backup(pending)
+        # No rollback copy is retained. Mark the exact acknowledged bundle consumed,
+        # then prune its older delivery revisions. A failed prune is retried later.
         drive.write(delivery_id, {'schema': 2, 'status': 'consumed', 'bundle_id': pending['bundle_id']})
-        # Prune delivery history only after the rollback package is safely stored.
-        # If this fails, the consumed marker remains and the next reconcile retries.
         drive.clear_old_revisions(delivery_id, 'filter-update.json')
         return True
     return False
@@ -278,8 +192,7 @@ def sync(drive, delivery_id, archive):
         # Re-open delivery whenever the acknowledgement is stale or does not prove exact installed bytes.
         drive.write(delivery_id, package)
     pending = drive.read(delivery_id)
-    # The rollback package now holds the last acknowledged version, so the
-    # delivery file only needs its current head, whether pending or consumed.
+    # Keep only the current delivery head. The workflow deliberately retains no backup.
     if pending.get('status') != 'consumed':
         drive.clear_old_revisions(delivery_id, 'filter-update.json')
     status['delivery_cleanup_status'] = 'complete' if pending.get('status') == 'consumed' else 'pending'
@@ -288,8 +201,7 @@ def sync(drive, delivery_id, archive):
     if drive.metadata(CLOUD, 'cloud-status.json')['version'] != cloud['version']:
         raise ValueError('Cloud status changed during update')
     drive.write(CLOUD, status)
-    # Keep Drive-managed version history as the rollback copy.
-    print('PoE independent sync: source verified; delivery checked; Drive history retained.')
+    print('PoE independent sync: source verified; delivery checked; no backup retained.')
 
 
 def main():
@@ -308,13 +220,6 @@ def main():
     print('Drive delivery capabilities: ' + json.dumps({
         key: capabilities.get(key) for key in ('canEdit', 'canReadRevisions', 'canDownload')
     }, sort_keys=True))
-    backup_id = drive.find_previous_backup()
-    if backup_id:
-        backup_meta = drive.metadata(backup_id, 'filter-update-backup.json')
-        print('Drive backup capabilities: ' + json.dumps({
-            key: backup_meta.get('capabilities', {}).get(key)
-            for key in ('canEdit', 'canReadRevisions', 'canDownload')
-        }, sort_keys=True))
     archive = download(Path('poe-download'))
     sync(drive, delivery_id, archive)
 
