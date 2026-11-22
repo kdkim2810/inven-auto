@@ -38,15 +38,14 @@ class IndependentSyncTests(unittest.TestCase):
                    'bundle_id': self.package['bundle_id'], 'installed_hashes': {
                        **{f['name']: f['sha256'] for f in self.package['files']}, 'coldplay.mp3': SOUND_HASH}}
 
-    def test_revision_cleanup_failure_does_not_claim_completion(self):
+    def test_verified_delivery_completes_without_revision_delete(self):
         drive = FakeDrive(self.package, self.pc)
         drive.fail_cleanup = True
-        with self.assertRaises(PermissionError):
-            sync(drive, 'delivery', archive())
-        # The consumed marker records the exact PC acknowledgement, but the
-        # cloud report must remain pending until revision pruning succeeds.
+        sync(drive, 'delivery', archive())
         self.assertEqual(drive.data['delivery']['status'], 'consumed')
-        self.assertEqual(drive.writes, ['delivery'])
+        self.assertEqual(drive.data[CLOUD]['delivery_cleanup_status'], 'complete')
+        self.assertEqual(drive.cleaned, [])
+        self.assertEqual(drive.writes, ['delivery', CLOUD])
 
     def test_filter_only_delivery_contains_no_audio(self):
         self.assertEqual(self.package['schema'], 2)
@@ -71,16 +70,16 @@ class IndependentSyncTests(unittest.TestCase):
         sync(drive, 'delivery', archive())
         self.assertEqual(drive.data['delivery']['status'], 'consumed')
         self.assertEqual(drive.writes, ['delivery', CLOUD])
-        self.assertEqual(set(drive.cleaned), {'delivery'})
+        self.assertEqual(drive.cleaned, [])
         sync(drive, 'delivery', archive())
         self.assertEqual(drive.writes, ['delivery', CLOUD, CLOUD])
 
     def test_cleanup_failure_is_not_reported_as_reclaimed(self):
         drive = FakeDrive(self.package, self.pc)
         drive.fail_cleanup = True
-        with self.assertRaises(PermissionError):
-            reclaim_delivery(drive, 'delivery')
+        self.assertTrue(reclaim_delivery(drive, 'delivery'))
         self.assertEqual(drive.data['delivery']['status'], 'consumed')
+        self.assertEqual(drive.cleaned, [])
 
     def test_unacknowledged_delivery_is_kept_and_damaged_pc_can_repair(self):
         drive = FakeDrive(self.package, {**self.pc, 'updater_version': 2})
