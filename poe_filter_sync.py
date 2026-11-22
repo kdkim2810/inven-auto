@@ -191,6 +191,9 @@ def sync(drive, delivery_id, archive):
         # Re-open delivery whenever the acknowledgement is stale or does not prove exact installed bytes.
         drive.write(delivery_id, package)
     pending = drive.read(delivery_id)
+    # The rollback package now holds the last acknowledged version, so the
+    # delivery file only needs its current head, whether pending or consumed.
+    drive.clear_old_revisions(delivery_id, 'filter-update.json')
     status['delivery_cleanup_status'] = 'complete' if pending.get('status') == 'consumed' else 'pending'
     if status['delivery_cleanup_status'] == 'complete':
         status['delivery_cleanup_at'] = now.isoformat()
