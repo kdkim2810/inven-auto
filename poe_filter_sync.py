@@ -71,7 +71,19 @@ class Drive:
         response = self.session.patch('https://www.googleapis.com/upload/drive/v3/files/' + file_id,
             params={'uploadType': 'media'}, data=json.dumps(value).encode(),
             headers={'Content-Type': 'application/json'}, timeout=60)
-        response.raise_for_status()
+        if not response.ok:
+            try:
+                error = response.json().get('error', {})
+                reason = ', '.join(item.get('reason', '') for item in error.get('errors', []) if item.get('reason'))
+                message = error.get('message', response.text)
+            except (ValueError, AttributeError):
+                reason, message = '', response.text
+            detail = f"Drive write failed ({response.status_code})"
+            if reason:
+                detail += f" [{reason}]"
+            if message:
+                detail += f": {message[:500]}"
+            raise RuntimeError(detail)
 
     def find_previous_backup(self):
         response = self.session.get(API, params={
