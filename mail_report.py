@@ -11,7 +11,7 @@ from typing import Iterable
 
 from PIL import Image, ImageDraw, ImageFont
 
-WIDTH = 1200
+WIDTH = 760
 BG, NAVY, TEXT, MUTED, BORDER, WHITE = "#F3F6FA", "#17243A", "#1F2A3A", "#68778C", "#E2E8F0", "#FFFFFF"
 GREEN, GREEN_BG = "#16845B", "#E8F6EF"
 AMBER, AMBER_BG = "#A96808", "#FFF4DF"
@@ -118,31 +118,51 @@ def parse_report(markdown: str):
 
 
 def wrap(draw, value, face, width):
-    words, lines, current = value.split(), [], ""
-    for word in words:
+    """Wrap by words, then by characters for long Korean/URL-like tokens."""
+    lines, current = [], ""
+    for word in value.split():
         candidate = word if not current else current + " " + word
         if draw.textbbox((0, 0), candidate, font=face)[2] <= width:
             current = candidate
-        else:
-            if current:
-                lines.append(current)
-            current = word
+            continue
+        if current:
+            lines.append(current)
+            current = ""
+        chunk = ""
+        for char in word:
+            candidate = chunk + char
+            if chunk and draw.textbbox((0, 0), candidate, font=face)[2] > width:
+                lines.append(chunk)
+                chunk = char
+            else:
+                chunk = candidate
+        current = chunk
     if current:
         lines.append(current)
     return lines or [""]
 
 
 def render_png(sections, overall, date_label, output: Path):
-    regular, small, medium = font(21), font(17), font(24, True)
-    heading, label = font(40, True), font(17, True)
-    probe = ImageDraw.Draw(Image.new("RGB", (WIDTH, 100), WHITE))
+    # Match the HTML email's 760px content width to avoid horizontal clipping.
+    width, pad = 760, 28
+    inner = width - pad * 2
+    title_font, section_font = font(27, True), font(18, True)
+    body_font, small_font, tiny_font = font(15), font(13), font(12)
+    probe = ImageDraw.Draw(Image.new("RGB", (width, 100), WHITE))
+
+    def wrapped_height(value, face, max_width, line_height):
+        return max(1, len(wrap(probe, value, face, max_width))) * line_height
 
     def card_height(section):
-        return max(210, 148 + sum(max(1, len(wrap(probe, item, small, 1000))) * 29 + 8 for item in section.details))
+        detail_height = sum(wrapped_height(item, small_font, inner - 38, 20) + 7
+                            for item in section.details)
+        summary_height = wrapped_height(section.summary, body_font, inner - 30, 23)
+        return max(156, 100 + summary_height + 14 + detail_height + 18)
 
     heights = [card_height(item) for item in sections]
-    total = 40 + 230 + 24 + 155 + 24 + sum(heights) + 30 + 100
-    image = Image.new("RGB", (WIDTH, total), BG)
+    summary_h = 132
+    total = 24 + 146 + 16 + summary_h + 16 + sum(heights) + max(0, len(heights)-1)*12 + 16 + 78 + 24
+    image = Image.new("RGB", (width, total), BG)
     draw = ImageDraw.Draw(image)
 
     def rounded(box, radius, fill, outline=None):
@@ -151,56 +171,67 @@ def render_png(sections, overall, date_label, output: Path):
     def put(x, y, value, face, color, anchor=None):
         draw.text((x, y), value, font=face, fill=color, anchor=anchor)
 
-    rounded((40, 40, WIDTH - 40, 270), 26, NAVY)
-    put(78, 72, "DAILY AUTOMATION REPORT", font(18, True), "#B9C9E2")
-    put(78, 112, "자동화 작업 종합 보고", heading, WHITE)
-    put(78, 178, date_label, font(20), "#CBD6E5")
+    # Header: consistent 24px inset; badge aligned to the same right edge.
+    rounded((pad, 24, width-pad, 170), 18, NAVY)
+    put(pad+22, 43, "DAILY AUTOMATION REPORT", font(11, True), "#B9C9E2")
+    put(pad+22, 67, "자동화 작업 종합 보고", title_font, WHITE)
+    put(pad+22, 111, date_label, font(13), "#CBD6E5")
     overall_color, overall_bg, overall_label = {
         "success": (GREEN, GREEN_BG, "전체 정상"),
         "warning": (AMBER, AMBER_BG, "확인 필요"),
         "failure": (RED, RED_BG, "실패 발생"),
     }[overall]
-    rounded((850, 82, 1118, 132), 14, overall_bg)
-    put(984, 106, overall_label, font(20, True), overall_color, "mm")
+    badge_w = 104
+    rounded((width-pad-22-badge_w, 43, width-pad-22, 73), 9, overall_bg)
+    put(width-pad-22-badge_w/2, 58, overall_label, font(12, True), overall_color, "mm")
 
-    y = 294
-    rounded((40, y, WIDTH - 40, y + 155), 22, WHITE, BORDER)
-    put(76, y + 24, "오늘의 핵심 요약", medium, TEXT)
-    gap, cell_w = 16, (WIDTH - 152 - 32) // 3
+    y = 186
+    rounded((pad, y, width-pad, y+summary_h), 16, WHITE, BORDER)
+    put(pad+20, y+16, "오늘의 핵심 요약", font(17, True), TEXT)
+    gap, cell_w = 10, (inner - 40 - 2*10) // 3
     for index, section in enumerate(sections[:3]):
-        x = 76 + index * (cell_w + gap)
+        x = pad+20 + index*(cell_w+gap)
         color, tint, status_label = section.palette
-        rounded((x, y + 76, x + cell_w, y + 136), 13, tint)
-        put(x + 15, y + 85, section.title[:26], label, color)
-        short = status_label + " · " + section.summary
-        put(x + 15, y + 111, wrap(draw, short, small, cell_w - 30)[0][:46], font(15), TEXT)
+        rounded((x, y+52, x+cell_w, y+112), 10, tint)
+        put(x+10, y+61, section.title[:18], font(11, True), color)
+        # Status and summary occupy separate lines; no clipping by fixed slicing.
+        put(x+10, y+84, status_label, font(11, True), TEXT)
 
-    y += 180
+    y += summary_h + 16
     for index, (section, height) in enumerate(zip(sections, heights), 1):
         color, tint, status_label = section.palette
-        rounded((40, y, WIDTH - 40, y + height), 22, WHITE, BORDER)
-        put(76, y + 26, f"{index:02d}", font(18, True), MUTED)
-        put(132, y + 20, section.title[:42], medium, TEXT)
-        rounded((900, y + 18, 1118, y + 60), 12, tint)
-        put(1009, y + 29, status_label, label, color, "mm")
-        yy = y + 78
-        for line in wrap(draw, section.summary, regular, 1000)[:2]:
-            put(76, yy, line, regular, TEXT)
-            yy += 31
-        draw.line((76, yy + 3, 1118, yy + 3), fill=BORDER, width=2)
-        yy += 20
+        rounded((pad, y, width-pad, y+height), 16, WHITE, BORDER)
+        left = pad+20
+        right = width-pad-20
+        put(left, y+17, f"{index:02d}", font(12, True), MUTED)
+        title_x = left+32
+        # Reserve a fixed right column for the badge; title wraps instead of colliding.
+        badge_w = 94
+        title_max = right-badge_w-12-title_x
+        title_lines = wrap(draw, section.title, section_font, title_max)
+        for line_no, line in enumerate(title_lines[:2]):
+            put(title_x, y+14+line_no*22, line, section_font, TEXT)
+        rounded((right-badge_w, y+14, right, y+42), 8, tint)
+        put(right-badge_w/2, y+28, status_label, font(10, True), color, "mm")
+
+        yy = y + 58 + max(0, len(title_lines[:2])-1)*22
+        for line in wrap(draw, section.summary, body_font, inner-44):
+            put(left, yy, line, body_font, TEXT)
+            yy += 22
+        draw.line((left, yy+2, right, yy+2), fill=BORDER, width=1)
+        yy += 14
         for detail in section.details:
-            for line in wrap(draw, detail, small, 1000)[:3]:
-                put(82, yy, "• " + line, small, MUTED)
-                yy += 29
+            for line in wrap(draw, detail, small_font, inner-58):
+                put(left+4, yy, "• " + line, small_font, MUTED)
+                yy += 20
             yy += 7
-        y += height + 18
+        y += height + 12
 
-    rounded((40, y, WIDTH - 40, y + 100), 20, NAVY)
-    put(76, y + 22, "상세 원인과 실행 로그는 메일 본문의 링크에서 확인할 수 있습니다.", font(18, True), WHITE)
-    put(76, y + 59, "작업 성공과 Drive·PC 반영 검증은 별도로 판정합니다.", font(16), "#B9C9E2")
+    footer_y = y if sections else 0
+    rounded((pad, footer_y, width-pad, footer_y+78), 15, NAVY)
+    put(pad+20, footer_y+17, "상세 원인과 실행 로그는 메일 본문의 링크에서 확인할 수 있습니다.", font(12, True), WHITE)
+    put(pad+20, footer_y+43, "작업 성공과 Drive·PC 반영 검증은 별도로 판정합니다.", font(11), "#B9C9E2")
     image.save(output, format="PNG", optimize=True)
-
 
 def linkify(value: str) -> str:
     escaped = html.escape(value)
