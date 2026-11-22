@@ -12,11 +12,11 @@ from typing import Iterable
 from PIL import Image, ImageDraw, ImageFont
 
 WIDTH = 760
-BG, NAVY, TEXT, MUTED, BORDER, WHITE = "#F3F6FA", "#17243A", "#1F2A3A", "#68778C", "#E2E8F0", "#FFFFFF"
-GREEN, GREEN_BG = "#16845B", "#E8F6EF"
-AMBER, AMBER_BG = "#A96808", "#FFF4DF"
-BLUE, BLUE_BG = "#3268B2", "#EAF1FC"
-RED, RED_BG = "#B54747", "#FCECEC"
+BG, NAVY, TEXT, MUTED, BORDER, WHITE = "#111827", "#0B1220", "#E5E7EB", "#AAB6C5", "#374151", "#1F2937"
+GREEN, GREEN_BG = "#4ADE80", "#15372E"
+AMBER, AMBER_BG = "#FBBF24", "#3B2D16"
+BLUE, BLUE_BG = "#7DB4FF", "#1B2E4B"
+RED, RED_BG = "#F87171", "#3F2025"
 
 
 @dataclass
@@ -149,7 +149,7 @@ def render_png(sections, overall, date_label, output: Path):
     inner = width - pad * 2
     title_font, section_font = font(27, True), font(18, True)
     body_font, small_font, tiny_font = font(15), font(13), font(12)
-    probe = ImageDraw.Draw(Image.new("RGB", (width, 100), WHITE))
+    probe = ImageDraw.Draw(Image.new("RGB", (width, 100), BG))
 
     def wrapped_height(value, face, max_width, line_height):
         return max(1, len(wrap(probe, value, face, max_width))) * line_height
@@ -226,7 +226,7 @@ def render_png(sections, overall, date_label, output: Path):
         yy += 14
         for detail in section.details:
             for line in wrap(draw, detail, small_font, inner-58):
-                put(left+4, yy, "• " + line, small_font, MUTED)
+                put(left+4, yy, "• " + line, small_font, "#B8C4D5")
                 yy += 20
             yy += 7
         y += height + 12
