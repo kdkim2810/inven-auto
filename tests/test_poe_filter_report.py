@@ -45,6 +45,12 @@ class FilterReportTests(unittest.TestCase):
         self.assertIn('정리 대기', text)
         self.assertNotIn('| PC 파일 | 최종 성공', text)
 
+    def test_no_manual_revision_cleanup_is_final_when_drive_manages_retention(self):
+        cloud = {**CLOUD, 'delivery_cleanup_status': 'not_required'}
+        text = describe(cloud, self.pc_record(), NOW)
+        self.assertIn('최종 성공', text)
+        self.assertIn('백업 없이 Drive 자동 버전 관리 사용', text)
+
     def test_stale_pc_is_not_reported_as_current(self):
         self.assertIn('적용 예정', describe(CLOUD, self.pc_record(
             checked_at=(NOW - timedelta(hours=3)).isoformat()), NOW))

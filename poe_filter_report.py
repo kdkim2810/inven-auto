@@ -61,10 +61,10 @@ def describe(cloud, pc, current, pc_wait_outcome=None):
         and pc.get("bundle_id") == cloud["bundle_id"]
         and fresh and hashes_valid
     )
-    cleanup_complete = cloud.get("delivery_cleanup_status") == "complete"
+    cleanup_complete = cloud.get("delivery_cleanup_status") in ("complete", "not_required")
     if verified_pc and cleanup_complete:
         rows.append("| PC 파일 | 최종 성공 · 최신 번들 및 4개 파일 SHA-256 일치 |")
-        rows.append("| Drive 전달 파일 | PC 적용 확인 완료 · Drive 버전 기록 보존 |")
+        rows.append("| Drive 전달 파일 | PC 적용 확인 완료 · 백업 없이 Drive 자동 버전 관리 사용 |")
         stamp = pc_checked.astimezone(ZoneInfo("Asia/Seoul")).strftime("%m/%d %H:%M (한국)")
         rows.append(f"| PC 마지막 확인 | {stamp} |")
         count = pc.get("changed_files")
