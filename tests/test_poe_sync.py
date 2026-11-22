@@ -14,6 +14,8 @@ class FakeDrive:
         self.cleaned = []
         self.backups = []
         self.fail_cleanup = False
+        self.package = package
+        self.recovery_available = True
 
     def metadata(self, file_id, name):
         return {'version': '1', 'modifiedTime': (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()}
@@ -31,6 +33,11 @@ class FakeDrive:
 
     def find_previous_backup(self):
         return 'backup' if self.backups else None
+
+    def recover_previous_delivery(self, file_id, expected_bundle_id):
+        if self.recovery_available and self.package['bundle_id'] == expected_bundle_id:
+            return self.package.copy()
+        raise ValueError('No retained delivery revision matches the consumed bundle')
 
     def clear_old_revisions(self, file_id, expected_name='filter-update.json'):
         self.cleaned.append((file_id, expected_name))
@@ -84,6 +91,24 @@ class IndependentSyncTests(unittest.TestCase):
         sync(drive, 'delivery', archive())
         self.assertEqual(drive.cleaned, [('backup', 'filter-update-backup.json'), ('delivery', 'filter-update.json'), ('backup', 'filter-update-backup.json'), ('delivery', 'filter-update.json')])
         self.assertEqual(drive.writes, ['delivery', CLOUD, CLOUD])
+
+    def test_consumed_delivery_recovers_missing_backup_from_matching_revision(self):
+        drive = FakeDrive(self.package, self.pc)
+        drive.data['delivery'] = {'schema': 2, 'status': 'consumed', 'bundle_id': self.package['bundle_id']}
+        self.assertTrue(reclaim_delivery(drive, 'delivery'))
+        self.assertEqual(len(drive.backups), 1)
+        self.assertEqual(drive.backups[0]['bundle_id'], self.package['bundle_id'])
+        self.assertEqual(drive.cleaned, [('backup', 'filter-update-backup.json'),
+                                         ('delivery', 'filter-update.json')])
+
+    def test_consumed_delivery_without_matching_revision_fails_closed(self):
+        drive = FakeDrive(self.package, self.pc)
+        drive.data['delivery'] = {'schema': 2, 'status': 'consumed', 'bundle_id': 'a' * 64}
+        drive.recovery_available = False
+        with self.assertRaisesRegex(ValueError, 'No retained delivery revision'):
+            reclaim_delivery(drive, 'delivery')
+        self.assertEqual(drive.backups, [])
+        self.assertEqual(drive.cleaned, [])
 
     def test_backup_cleanup_failure_keeps_delivery_pending(self):
         drive = FakeDrive(self.package, self.pc)
