@@ -5,6 +5,7 @@ The refresh token is printed once; store it only in GitHub Actions Secrets.
 """
 from __future__ import annotations
 
+import getpass
 import os
 from google_auth_oauthlib.flow import InstalledAppFlow
 
@@ -12,10 +13,10 @@ SCOPES = ["https://www.googleapis.com/auth/gmail.send"]
 
 
 def main() -> None:
-    client_id = os.environ.get("GMAIL_CLIENT_ID", "").strip()
-    client_secret = os.environ.get("GMAIL_CLIENT_SECRET", "").strip()
+    client_id = os.environ.get("GMAIL_CLIENT_ID", "").strip() or input("Google OAuth Client ID: ").strip()
+    client_secret = os.environ.get("GMAIL_CLIENT_SECRET", "").strip() or getpass.getpass("Google OAuth Client Secret (입력값 비표시): ").strip()
     if not client_id or not client_secret:
-        raise SystemExit("Set GMAIL_CLIENT_ID and GMAIL_CLIENT_SECRET as environment variables.")
+        raise SystemExit("Client ID와 Client Secret이 모두 필요합니다.")
 
     config = {
         "installed": {
