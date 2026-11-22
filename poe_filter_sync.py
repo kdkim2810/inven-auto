@@ -85,36 +85,12 @@ class Drive:
                 detail += f": {message[:500]}"
             raise RuntimeError(detail)
 
-    def trash_legacy_backups(self):
-        """Remove obsolete backup files left by earlier versions of the workflow."""
-        response = self.session.get(API, params={
-            'q': f"'{FOLDER}' in parents and name = 'filter-update-backup.json' and trashed = false",
-            'fields': 'files(id,name,parents)', 'pageSize': 100}, timeout=30)
-        if not response.ok:
-            print(f"Warning: could not list obsolete backup files ({response.status_code}); continuing without backups.")
-            return
-        for item in response.json().get('files', []):
-            backup_id = item.get('id')
-            if item.get('name') != 'filter-update-backup.json' or item.get('parents') != [FOLDER] or not backup_id:
-                raise ValueError('Unexpected legacy backup target; refusing to modify it')
-            self.metadata(backup_id, 'filter-update-backup.json')
-            trashed = self.session.patch(API + backup_id, json={'trashed': True},
-                params={'fields': 'id,name,trashed'}, timeout=30)
-            if not trashed.ok:
-                print(f"Warning: could not trash obsolete backup {backup_id} ({trashed.status_code}); continuing without backups.")
-                continue
-            result = trashed.json()
-            if result.get('id') != backup_id or result.get('trashed') is not True:
-                print(f"Warning: Drive did not confirm trashing obsolete backup {backup_id}; continuing without backups.")
-
-
 def reclaim_delivery(drive, delivery_id):
     before = drive.metadata(delivery_id, 'filter-update.json')
     pending = drive.read(delivery_id)
     validate_delivery(pending)
-    # Backups are no longer part of this workflow. Remove only obsolete backup
-    # files with the exact legacy name inside the dedicated PoE folder.
-    drive.trash_legacy_backups()
+    # Preserve legacy Drive backup files. The service account does not have
+    # delete/trash permissions, and cleanup is not required for filter delivery.
     # The service account can update the file but Drive rejected revision deletion
     # with insufficientFilePermissions. Do not pin revisions or retry a destructive
     # operation; Drive automatically expires ordinary, non-pinned blob revisions.
