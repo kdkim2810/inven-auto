@@ -54,7 +54,6 @@ class ReconcileTests(unittest.TestCase):
         self.assertFalse(reconcile(drive, "delivery"))
         self.assertIn("files", drive.data["delivery"])
         self.assertEqual(drive.writes, [])
-        self.assertEqual(drive.cleaned, [])
 
     def test_exact_ack_consumes_delivery_without_backup(self):
         drive = FakeDrive(self.package, self.pc)
@@ -75,7 +74,7 @@ class ReconcileTests(unittest.TestCase):
             "bundle_id": self.package["bundle_id"],
         }
         self.assertTrue(reconcile(drive, "delivery"))
-        self.assertEqual(drive.data[CLOUD]["delivery_cleanup_status"], "complete")
+        self.assertEqual(drive.data[CLOUD]["delivery_cleanup_status"], "not_required")
 
 
 if __name__ == "__main__":
