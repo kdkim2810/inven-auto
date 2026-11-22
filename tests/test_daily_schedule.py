@@ -112,8 +112,8 @@ class DailyScheduleTests(unittest.TestCase):
             # A failed/skipped Gmail step must leave the notice retryable.
             self.assertEqual(daily.decide(json.loads(Path('daily-state.json').read_text()), at(9))[0], 'notify')
     def test_gmail_success_acknowledges_pending_notice(self):
-        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \\
-                patch('sys.argv', ['daily_schedule.py', 'sent']), \\\
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \\\
+                patch('sys.argv', ['daily_schedule.py', 'sent']), \\\\
                 patch.object(daily, 'now', return_value=at(8, 5)):
             Path('daily-plan.json').write_text(json.dumps({'managed': True}))
             Path('daily-state.json').write_text(json.dumps({'cycle':'2026-11-11','notice':'initial'}))
