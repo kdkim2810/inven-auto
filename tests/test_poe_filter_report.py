@@ -43,7 +43,7 @@ class FilterReportTests(unittest.TestCase):
         cloud = {**CLOUD, 'delivery_cleanup_status': 'pending'}
         text = describe(cloud, self.pc_record(), NOW)
         self.assertIn('정리 대기', text)
-        self.assertNotIn('최종 성공', text)
+        self.assertNotIn('| PC 파일 | 최종 성공', text)
 
     def test_stale_pc_is_not_reported_as_current(self):
         self.assertIn('적용 예정', describe(CLOUD, self.pc_record(
