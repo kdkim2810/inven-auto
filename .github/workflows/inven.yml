@@ -155,32 +155,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: python3 daily_schedule.py notify
       - name: Render Gmail report
-        if: ${{ always() && !cancelled() && steps.notice.outputs.notify == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          REPORT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y fonts-nanum
-          ISSUE_URL="$(gh issue list --state all --limit 20 --json url,title --jq '.[] | select(.title == (inputs | .)) | .url' <<< "$(<notification-title.txt)")"
-          if [ -z "$ISSUE_URL" ]; then
-            ISSUE_URL="$(gh issue list --state all --limit 1 --json url --jq '.[0].url')"
-          fi
-          REPORT_ISSUE_URL="$ISSUE_URL" python3 mail_report.py --date-label "$(date -u +'%Y-%m-%d %H:%M UTC')"
-
-      - name: Send Gmail daily report
-        if: ${{ always() && !cancelled() && steps.notice.outputs.notify == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') && steps.render.outcome == 'success' }}
-        continue-on-error: true
-        id: gmail
-        env:
-          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
-          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
-          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
-          GMAIL_TO: ${{ secrets.GMAIL_TO }}
-        run: python3 gmail_send.py
-
-      - name: Render Gmail report
         id: render
         if: ${{ always() && !cancelled() && steps.notice.outputs.notify == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') }}
         env:
