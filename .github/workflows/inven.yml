@@ -154,17 +154,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: python3 daily_schedule.py notify
+      - name: Save daily attempt state
+        if: ${{ always() && steps.daily.outputs.managed == 'true' && hashFiles('daily-state.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: inven-daily-state
+          path: |
+            daily-state.json
+            notification-report.md
+            notification-title.txt
+          retention-days: 30
+          overwrite: true
       - name: Render Gmail report
         id: render
         if: ${{ always() && !cancelled() && steps.notice.outputs.notify == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') }}
         env:
-          GH_TOKEN: ${{ github.token }}
           REPORT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           sudo apt-get update
           sudo apt-get install -y fonts-nanum
-          ISSUE_URL="$(gh issue list --state all --limit 30 --json url,title | python3 -c 'import json,sys; rows=json.load(sys.stdin); title=open("notification-title.txt",encoding="utf-8").read().strip(); print(next((x["url"] for x in rows if x["title"]==title), ""))')"
-          REPORT_ISSUE_URL="$ISSUE_URL" python3 mail_report.py --date-label "$(TZ=Asia/Seoul date +'%Y-%m-%d 일일 점검')"
+          python3 mail_report.py --date-label "$(TZ=Asia/Seoul date +'%Y-%m-%d 일일 점검')"
 
       - name: Send Gmail daily report via Apps Script relay
         id: gmail
@@ -198,14 +207,3 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Save daily attempt state
-        if: ${{ always() && steps.daily.outputs.managed == 'true' && hashFiles('daily-state.json') != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: inven-daily-state
-          path: |
-            daily-state.json
-            notification-report.md
-            notification-title.txt
-          retention-days: 30
-          overwrite: true
