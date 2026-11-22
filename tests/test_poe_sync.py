@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import unittest
 
 from poe_filters import build
-from poe_filter_sync import acknowledgement_matches, validate_delivery, sync, SOUND_HASH, CLOUD, PC
+from poe_filter_sync import acknowledgement_matches, validate_delivery, sync, reclaim_delivery, SOUND_HASH, CLOUD, PC
 from test_poe_filters import archive
 
 
@@ -72,6 +72,13 @@ class IndependentSyncTests(unittest.TestCase):
         self.assertEqual(set(drive.cleaned), {'delivery'})
         sync(drive, 'delivery', archive())
         self.assertEqual(drive.writes, ['delivery', CLOUD, CLOUD])
+
+    def test_cleanup_failure_is_not_reported_as_reclaimed(self):
+        drive = FakeDrive(self.package, self.pc)
+        drive.fail_cleanup = True
+        with self.assertRaises(PermissionError):
+            reclaim_delivery(drive, 'delivery')
+        self.assertEqual(drive.data['delivery']['status'], 'consumed')
 
     def test_unacknowledged_delivery_is_kept_and_damaged_pc_can_repair(self):
         drive = FakeDrive(self.package, {**self.pc, 'updater_version': 2})
