@@ -73,6 +73,35 @@ class Drive:
             headers={'Content-Type': 'application/json'}, timeout=60)
         response.raise_for_status()
 
+    def write_previous_backup(self, package):
+        """Keep exactly one rollback package: the latest successfully acknowledged delivery."""
+        validate_delivery(package)
+        if package.get('status') == 'consumed':
+            raise ValueError('Cannot back up a consumed marker')
+        response = self.session.get(API, params={
+            'q': f"'{FOLDER}' in parents and name = 'filter-update-backup.json' and trashed = false",
+            'fields': 'files(id,name,parents)', 'pageSize': 10}, timeout=30)
+        response.raise_for_status()
+        matches = response.json().get('files', [])
+        if len(matches) > 1:
+            raise ValueError('Duplicate PoE backup files; refusing unsafe rotation')
+        if matches:
+            backup_id = matches[0]['id']
+            if matches[0].get('parents') != [FOLDER]:
+                raise ValueError('PoE backup file is outside the dedicated folder')
+        else:
+            response = self.session.post(API, json={
+                'name': 'filter-update-backup.json',
+                'mimeType': 'application/json',
+                'parents': [FOLDER],
+            }, params={'fields': 'id,name,parents'}, timeout=30)
+            response.raise_for_status()
+            created = response.json()
+            if created.get('name') != 'filter-update-backup.json' or created.get('parents') != [FOLDER]:
+                raise ValueError('Drive created an unexpected backup target')
+            backup_id = created['id']
+        self.write(backup_id, package)
+
     def clear_old_revisions(self, file_id):
         # This ID is the dedicated delivery file, never a WoW backup or music file.
         head = self.metadata(file_id, 'filter-update.json')['headRevisionId']
@@ -124,6 +153,10 @@ def reclaim_delivery(drive, delivery_id):
         again = drive.metadata(delivery_id, 'filter-update.json')
         if again['version'] != before['version']:
             raise ValueError('Delivery changed during verification')
+        # Preserve the exact last-installed package before replacing the delivery
+        # payload with its small consumed marker. The fixed backup file is overwritten
+        # on the next successful acknowledgement, so only one prior package is retained.
+        drive.write_previous_backup(pending)
         drive.write(delivery_id, {'schema': 2, 'status': 'consumed', 'bundle_id': pending['bundle_id']})
         # Exact bytes are acknowledged. Keep Drive-managed history rather than
         # invoking revisions.delete, which may require file ownership.

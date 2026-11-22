@@ -12,6 +12,7 @@ class FakeDrive:
         self.data = {CLOUD: {'bundle_id': package['bundle_id']}, PC: pc, 'delivery': package}
         self.writes = []
         self.cleaned = []
+        self.backups = []
         self.fail_cleanup = False
 
     def metadata(self, file_id, name):
@@ -23,6 +24,12 @@ class FakeDrive:
     def write(self, file_id, value):
         self.data[file_id] = value
         self.writes.append(file_id)
+
+    def write_previous_backup(self, package):
+        self.backups.append(package.copy())
+
+    def write_previous_backup(self, package):
+        self.backups.append(package.copy())
 
     def clear_old_revisions(self, file_id):
         self.cleaned.append(file_id)
@@ -45,6 +52,8 @@ class IndependentSyncTests(unittest.TestCase):
         self.assertEqual(drive.data['delivery']['status'], 'consumed')
         self.assertEqual(drive.data[CLOUD]['delivery_cleanup_status'], 'complete')
         self.assertEqual(drive.cleaned, [])
+        self.assertEqual(len(drive.backups), 1)
+        self.assertEqual(drive.backups[0]['bundle_id'], self.package['bundle_id'])
         self.assertEqual(drive.writes, ['delivery', CLOUD])
 
     def test_filter_only_delivery_contains_no_audio(self):
@@ -71,6 +80,7 @@ class IndependentSyncTests(unittest.TestCase):
         self.assertEqual(drive.data['delivery']['status'], 'consumed')
         self.assertEqual(drive.writes, ['delivery', CLOUD])
         self.assertEqual(drive.cleaned, [])
+        self.assertEqual(len(drive.backups), 1)
         sync(drive, 'delivery', archive())
         self.assertEqual(drive.writes, ['delivery', CLOUD, CLOUD])
 
@@ -80,6 +90,7 @@ class IndependentSyncTests(unittest.TestCase):
         self.assertTrue(reclaim_delivery(drive, 'delivery'))
         self.assertEqual(drive.data['delivery']['status'], 'consumed')
         self.assertEqual(drive.cleaned, [])
+        self.assertEqual(len(drive.backups), 1)
 
     def test_unacknowledged_delivery_is_kept_and_damaged_pc_can_repair(self):
         drive = FakeDrive(self.package, {**self.pc, 'updater_version': 2})
