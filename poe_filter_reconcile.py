@@ -15,10 +15,8 @@ def reconcile(drive, delivery_id, now=None):
     delivery = drive.read(delivery_id)
     validate_delivery(delivery)
     if delivery.get("status") == "consumed":
-        # Re-run pruning in case the previous attempt consumed the marker but
-        # failed while deleting old revisions.
-        drive.clear_old_revisions(delivery_id)
-        complete = True
+        # Exact PC hashes were already acknowledged. Do not call the
+        # revision-delete API; Drive-managed version history is the rollback.
     else:
         pc = drive.read(PC)
         if not acknowledgement_matches(pc, delivery, now):
@@ -36,7 +34,7 @@ def reconcile(drive, delivery_id, now=None):
     current["delivery_cleanup_status"] = "complete"
     current["delivery_cleanup_at"] = now.isoformat()
     drive.write(CLOUD, current)
-    print("PoE delivery reconciled: exact PC hashes acknowledged and old delivery revisions removed.")
+    print("PoE delivery reconciled: exact PC hashes acknowledged and Drive-managed version history retained.")
     return True
 
 
