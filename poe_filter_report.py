@@ -64,7 +64,7 @@ def describe(cloud, pc, current, pc_wait_outcome=None):
     cleanup_complete = cloud.get("delivery_cleanup_status") == "complete"
     if verified_pc and cleanup_complete:
         rows.append("| PC 파일 | 최종 성공 · 최신 번들 및 4개 파일 SHA-256 일치 |")
-        rows.append("| Drive 전달 파일 | 이전 전달 데이터 및 revision 정리 완료 |")
+        rows.append("| Drive 전달 파일 | PC 적용 확인 완료 · Drive 버전 기록 보존 |")
         stamp = pc_checked.astimezone(ZoneInfo("Asia/Seoul")).strftime("%m/%d %H:%M (한국)")
         rows.append(f"| PC 마지막 확인 | {stamp} |")
         count = pc.get("changed_files")
