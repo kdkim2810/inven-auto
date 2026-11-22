@@ -162,18 +162,9 @@ def main():
     state = json.loads(STATE.read_text())
     if not state.get('notice'):
         return
-    marker = f'<!-- inven-daily-{state["cycle"]}-{state["notice"]} -->'
-    # An upload failure after sending must not cause a duplicate email next hour.
-    matches = json.loads(gh('issue', 'list', '--state', 'all', '--search', f'"inven-daily-{state["cycle"]}-{state["notice"]}" in:body',
-                           '--json', 'body', '--limit', '20'))
-    if not any(marker in issue.get('body', '') for issue in matches):
-        with open('notification-report.md', 'a') as stream:
-            stream.write('\n' + marker + '\n')
-        # Keep the detailed GitHub issue for audit/idempotency, but do not
-        # assign routine success notices: the daily Gmail report is the user's
-        # single success notification channel.
-        gh('issue', 'create', '--title', Path('notification-title.txt').read_text().strip(),
-           '--body-file', 'notification-report.md')
+    # Routine success/recovery results are delivered only by the Gmail report.
+    # Persist the cleared notice state as an Actions artifact before sending mail;
+    # this replaces the old success-Issue marker without generating GitHub email.
     state['notice'] = None
     STATE.write_text(json.dumps(state))
 
