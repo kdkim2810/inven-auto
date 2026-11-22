@@ -204,7 +204,8 @@ def reclaim_delivery(drive, delivery_id):
             backup_id = drive.find_previous_backup()
             if not backup_id:
                 raise ValueError('Recovered package was not persisted to the rollback backup')
-        drive.clear_old_revisions(backup_id, 'filter-update-backup.json')
+        else:
+            drive.clear_old_revisions(backup_id, 'filter-update-backup.json')
         drive.clear_old_revisions(delivery_id, 'filter-update.json')
         return True
 
