@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'check: 로그인 점검 / free: 무료만 / full: 추가 포함 / notify_test: 실패 알림 시험 / notify_success_test: 성공 알림 시험'
+        description: 'check: 로그인 점검 / free: 무료만 / full: 추가 포함 / notify_test: 실패 알림 시험 / notify_success_test: 성공 알림 시험 / mail_test: 메일 디자인만 테스트'
         required: true
         default: check
         type: choice
-        options: [check, free, full, notify_test, notify_success_test]
+        options: [check, free, full, notify_test, notify_success_test, mail_test]
       force_run:
         description: '수동 전체 작업 강제 실행 (예약 상태와 무관, 점검은 mode=check 권장)'
         type: boolean
@@ -26,6 +26,7 @@ concurrency:
 
 jobs:
   run:
+    if: ${{ inputs.mode != 'mail_test' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -207,3 +208,55 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  mail-test:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'mail_test' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install mail renderer dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "Pillow>=10.0.0" "requests>=2.31.0"
+          sudo apt-get update
+          sudo apt-get install -y fonts-nanum
+      - name: Create clearly marked sample report
+        run: |
+          cat > mail-test-report.md <<'EOF'
+          # [테스트] 자동화 메일 디자인 확인
+
+          ### [테스트] 인벤 출석·마블
+          - 로그인: 테스트 데이터 (실제 로그인하지 않음)
+          - 출석: 메일 디자인 확인용
+          - 마블: 메일 디자인 확인용
+          - 처리 내용: 실제 출석·마블 작업은 실행하지 않았습니다.
+
+          ### [테스트] WoW 백업
+          - PC 백업: 테스트 데이터 (실제 백업을 검사하지 않음)
+          - 처리: 메일 디자인 확인용
+          - 검사: 실제 파일 검증은 수행하지 않았습니다.
+
+          ### [테스트] PoE 필터
+          - 상태: 테스트 데이터 (실제 필터를 변경하지 않음)
+          - PC 적용 및 파일 검증 완료 문구는 디자인 표시 확인용 예시입니다.
+          - 다음 확인: 실제 업데이트나 PC 적용은 수행하지 않았습니다.
+          EOF
+      - name: Render test email image and HTML
+        env:
+          REPORT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 mail_report.py --input mail-test-report.md --output-dir mail-preview --date-label "테스트 발송 · 실제 자동화 미실행"
+          test -s mail-preview/daily-report.png
+          test -s mail-preview/daily-report.html
+      - name: Send exactly one test email through Gmail relay
+        env:
+          GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
+          GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
+          GMAIL_TO: ${{ secrets.GMAIL_TO }}
+        run: |
+          python3 gmail_relay_send.py --text mail-preview/daily-report.txt --html mail-preview/daily-report.html --image mail-preview/daily-report.png --subject "[테스트] 인벤 · WoW · PoE 메일 디자인 확인"
