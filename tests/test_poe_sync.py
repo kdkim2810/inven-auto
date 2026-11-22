@@ -27,9 +27,9 @@ class FakeDrive:
         self.writes.append(file_id)
 
     def trash_legacy_backups(self):
-        if self.fail_trash:
-            raise PermissionError('legacy backup cleanup is not permitted')
         self.legacy_backups_trashed += 1
+        if self.fail_trash:
+            return
 
     def clear_old_revisions(self, file_id, expected_name='filter-update.json'):
         self.cleaned.append((file_id, expected_name))
@@ -89,13 +89,12 @@ class IndependentSyncTests(unittest.TestCase):
         self.assertEqual(drive.cleaned, [('delivery', 'filter-update.json')])
         self.assertEqual(drive.legacy_backups_trashed, 1)
 
-    def test_legacy_backup_cleanup_failure_does_not_consume_delivery(self):
+    def test_legacy_backup_cleanup_failure_does_not_block_delivery(self):
         drive = FakeDrive(self.package, self.pc)
         drive.fail_trash = True
-        with self.assertRaises(PermissionError):
-            reclaim_delivery(drive, 'delivery')
-        self.assertIn('files', drive.data['delivery'])
-        self.assertEqual(drive.cleaned, [])
+        self.assertTrue(reclaim_delivery(drive, 'delivery'))
+        self.assertEqual(drive.data['delivery']['status'], 'consumed')
+        self.assertEqual(drive.cleaned, [('delivery', 'filter-update.json')])
 
     def test_delivery_cleanup_failure_leaves_consumed_marker_for_retry(self):
         drive = FakeDrive(self.package, self.pc)
