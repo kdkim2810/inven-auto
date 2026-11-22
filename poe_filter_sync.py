@@ -110,10 +110,10 @@ def reclaim_delivery(drive, delivery_id):
     validate_delivery(pending)
     pc = drive.read(PC)
     now = datetime.now(timezone.utc)
-    # A consumed marker is only written after the exact PC acknowledgement. Retry
-    # revision pruning on later runs if a previous cleanup attempt was interrupted.
+    # A consumed marker is only written after the exact PC acknowledgement.
+    # Keep Drive-managed revision history as rollback; revisions.delete caused
+    # 403s where the service account did not own the file.
     if pending.get('status') == 'consumed':
-        drive.clear_old_revisions(delivery_id)
         return True
     # Never clear a newer delivery or an acknowledgement of different bytes.
     if pending.get('files') and acknowledgement_matches(pc, pending, now):
@@ -125,8 +125,8 @@ def reclaim_delivery(drive, delivery_id):
         if again['version'] != before['version']:
             raise ValueError('Delivery changed during verification')
         drive.write(delivery_id, {'schema': 2, 'status': 'consumed', 'bundle_id': pending['bundle_id']})
-        # This is part of the user's completion condition, not best-effort housekeeping.
-        drive.clear_old_revisions(delivery_id)
+        # Exact bytes are acknowledged. Keep Drive-managed history rather than
+        # invoking revisions.delete, which may require file ownership.
         return True
     return False
 
@@ -160,8 +160,8 @@ def sync(drive, delivery_id, archive):
     if drive.metadata(CLOUD, 'cloud-status.json')['version'] != cloud['version']:
         raise ValueError('Cloud status changed during update')
     drive.write(CLOUD, status)
-    # Do not prune delivery revisions before the PC has acknowledged this exact bundle.
-    print('PoE independent sync: source verified; delivery checked.')
+    # Keep Drive-managed version history as the rollback copy.
+    print('PoE independent sync: source verified; delivery checked; Drive history retained.')
 
 
 def main():
