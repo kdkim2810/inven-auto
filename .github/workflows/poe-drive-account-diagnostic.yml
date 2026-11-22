@@ -1,0 +1,37 @@
+name: Identify PoE Drive service account
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/poe-drive-account-diagnostic.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  identify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Print only the service-account email
+        env:
+          WOW_DRIVE_SERVICE_ACCOUNT: ${{ secrets.WOW_DRIVE_SERVICE_ACCOUNT }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+
+          raw = os.environ.get("WOW_DRIVE_SERVICE_ACCOUNT", "")
+          if not raw:
+              raise SystemExit("WOW_DRIVE_SERVICE_ACCOUNT secret is missing")
+          try:
+              account = json.loads(raw)
+          except json.JSONDecodeError as exc:
+              raise SystemExit("Service-account secret is not valid JSON") from exc
+          email = account.get("client_email", "")
+          if not isinstance(email, str) or email.count("@") != 1 or "." not in email.rsplit("@", 1)[-1] or any(ch.isspace() for ch in email):
+              raise SystemExit("Service-account client_email is missing or invalid")
+          print(f"Drive service account: {email}")
+          PY
