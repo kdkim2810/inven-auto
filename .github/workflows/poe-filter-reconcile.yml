@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: poe-filter-reconcile
+  group: inven-daily
   cancel-in-progress: false
 
 jobs:
