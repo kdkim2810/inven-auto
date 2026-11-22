@@ -14,16 +14,14 @@ def reconcile(drive, delivery_id, now=None):
     cloud = drive.read(CLOUD)
     delivery = drive.read(delivery_id)
     validate_delivery(delivery)
-    if delivery.get("status") == "consumed":
-        # Exact PC hashes were already acknowledged. Do not call the
-        # revision-delete API; Drive-managed version history is the rollback.
-        complete = True
-    else:
+    if delivery.get("status") != "consumed":
         pc = drive.read(PC)
         if not acknowledgement_matches(pc, delivery, now):
             print("PoE delivery remains pending: no fresh exact PC acknowledgement.")
             return False
-        complete = reclaim_delivery(drive, delivery_id)
+    # reclaim_delivery also retries backup and delivery revision pruning for
+    # an already-consumed marker, so cleanup failures cannot be reported done.
+    complete = reclaim_delivery(drive, delivery_id)
     if not complete:
         print("PoE delivery remains pending.")
         return False

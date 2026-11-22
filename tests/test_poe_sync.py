@@ -27,12 +27,13 @@ class FakeDrive:
 
     def write_previous_backup(self, package):
         self.backups.append(package.copy())
+        self.clear_old_revisions('backup', 'filter-update-backup.json')
 
-    def write_previous_backup(self, package):
-        self.backups.append(package.copy())
+    def find_previous_backup(self):
+        return 'backup' if self.backups else None
 
-    def clear_old_revisions(self, file_id):
-        self.cleaned.append(file_id)
+    def clear_old_revisions(self, file_id, expected_name='filter-update.json'):
+        self.cleaned.append((file_id, expected_name))
         if self.fail_cleanup:
             raise PermissionError('revision deletion is not permitted')
 
@@ -45,13 +46,12 @@ class IndependentSyncTests(unittest.TestCase):
                    'bundle_id': self.package['bundle_id'], 'installed_hashes': {
                        **{f['name']: f['sha256'] for f in self.package['files']}, 'coldplay.mp3': SOUND_HASH}}
 
-    def test_verified_delivery_completes_without_revision_delete(self):
+    def test_verified_delivery_prunes_backup_and_delivery_revisions(self):
         drive = FakeDrive(self.package, self.pc)
-        drive.fail_cleanup = True
         sync(drive, 'delivery', archive())
         self.assertEqual(drive.data['delivery']['status'], 'consumed')
         self.assertEqual(drive.data[CLOUD]['delivery_cleanup_status'], 'complete')
-        self.assertEqual(drive.cleaned, [])
+        self.assertEqual(drive.cleaned, [('backup', 'filter-update-backup.json'), ('delivery', 'filter-update.json')])
         self.assertEqual(len(drive.backups), 1)
         self.assertEqual(drive.backups[0]['bundle_id'], self.package['bundle_id'])
         self.assertEqual(drive.writes, ['delivery', CLOUD])
@@ -74,29 +74,47 @@ class IndependentSyncTests(unittest.TestCase):
                        {'checked_at': (self.now + timedelta(minutes=1)).isoformat()}):
             self.assertFalse(acknowledgement_matches({**self.pc, **change}, self.package, self.now))
 
-    def test_verified_delivery_is_reclaimed_without_republishing(self):
+    def test_consumed_delivery_retries_cleanup_without_republishing(self):
         drive = FakeDrive(self.package, self.pc)
         sync(drive, 'delivery', archive())
         self.assertEqual(drive.data['delivery']['status'], 'consumed')
         self.assertEqual(drive.writes, ['delivery', CLOUD])
-        self.assertEqual(drive.cleaned, [])
+        self.assertEqual(drive.cleaned, [('backup', 'filter-update-backup.json'), ('delivery', 'filter-update.json')])
         self.assertEqual(len(drive.backups), 1)
         sync(drive, 'delivery', archive())
+        self.assertEqual(drive.cleaned, [('backup', 'filter-update-backup.json'), ('delivery', 'filter-update.json'), ('backup', 'filter-update-backup.json'), ('delivery', 'filter-update.json')])
         self.assertEqual(drive.writes, ['delivery', CLOUD, CLOUD])
 
-    def test_cleanup_failure_is_not_reported_as_reclaimed(self):
+    def test_backup_cleanup_failure_keeps_delivery_pending(self):
         drive = FakeDrive(self.package, self.pc)
         drive.fail_cleanup = True
-        self.assertTrue(reclaim_delivery(drive, 'delivery'))
-        self.assertEqual(drive.data['delivery']['status'], 'consumed')
-        self.assertEqual(drive.cleaned, [])
+        with self.assertRaises(PermissionError):
+            reclaim_delivery(drive, 'delivery')
+        self.assertIn('files', drive.data['delivery'])
+        self.assertEqual(drive.cleaned, [('backup', 'filter-update-backup.json')])
         self.assertEqual(len(drive.backups), 1)
+
+    def test_delivery_cleanup_failure_leaves_consumed_marker_for_retry(self):
+        drive = FakeDrive(self.package, self.pc)
+        original = drive.clear_old_revisions
+        def fail_delivery(file_id, expected_name='filter-update.json'):
+            if expected_name == 'filter-update.json':
+                drive.cleaned.append((file_id, expected_name))
+                raise PermissionError('delivery revision deletion is not permitted')
+            original(file_id, expected_name)
+        drive.clear_old_revisions = fail_delivery
+        with self.assertRaises(PermissionError):
+            reclaim_delivery(drive, 'delivery')
+        self.assertEqual(drive.data['delivery']['status'], 'consumed')
+        drive.clear_old_revisions = original
+        self.assertTrue(reclaim_delivery(drive, 'delivery'))
 
     def test_unacknowledged_delivery_is_kept_and_damaged_pc_can_repair(self):
         drive = FakeDrive(self.package, {**self.pc, 'updater_version': 2})
         sync(drive, 'delivery', archive())
         self.assertNotIn('delivery', drive.writes)
         drive.data['delivery'] = {'schema': 2, 'status': 'consumed', 'bundle_id': self.package['bundle_id']}
+        drive.backups = [self.package.copy()]
         drive.data[PC] = {'status': 'error'}
         sync(drive, 'delivery', archive())
         self.assertIn('files', drive.data['delivery'])
@@ -104,12 +122,14 @@ class IndependentSyncTests(unittest.TestCase):
     def test_unchanged_bundle_is_republished_when_pc_acknowledgement_is_stale(self):
         drive = FakeDrive(self.package, {**self.pc, 'checked_at': (self.now - timedelta(hours=3)).isoformat()})
         drive.data['delivery'] = {'schema': 2, 'status': 'consumed', 'bundle_id': self.package['bundle_id']}
+        drive.backups = [self.package.copy()]
         sync(drive, 'delivery', archive())
         self.assertIn('files', drive.data['delivery'])
         self.assertIn('delivery', drive.writes)
     def test_changed_rules_publish_new_bundle(self):
         drive = FakeDrive(self.package, self.pc)
         drive.data['delivery'] = {'schema': 2, 'status': 'consumed', 'bundle_id': 'a'*64}
+        drive.backups = [self.package.copy()]
         sync(drive, 'delivery', archive())
         self.assertEqual(drive.data['delivery']['bundle_id'], self.package['bundle_id'])
         self.assertIn('files', drive.data['delivery'])
