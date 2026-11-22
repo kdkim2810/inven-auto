@@ -16,6 +16,7 @@ class FakeDrive:
         }
         self.writes = []
         self.cleaned = []
+        self.backups = []
 
     def metadata(self, file_id, name):
         return {
@@ -29,6 +30,9 @@ class FakeDrive:
     def write(self, file_id, value):
         self.data[file_id] = value
         self.writes.append(file_id)
+
+    def write_previous_backup(self, package):
+        self.backups.append(package.copy())
 
     def clear_old_revisions(self, file_id):
         self.cleaned.append(file_id)
@@ -62,6 +66,8 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(drive.data["delivery"]["status"], "consumed")
         self.assertEqual(drive.data[CLOUD]["delivery_cleanup_status"], "complete")
         self.assertEqual(drive.cleaned, [])
+        self.assertEqual(len(drive.backups), 1)
+        self.assertEqual(drive.backups[0]["bundle_id"], self.package["bundle_id"])
         self.assertEqual(drive.writes, ["delivery", CLOUD])
 
     def test_consumed_marker_finishes_without_revision_delete(self):
