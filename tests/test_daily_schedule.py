@@ -100,7 +100,7 @@ class DailyScheduleTests(unittest.TestCase):
                 if success:
                     self.assertIn('[복구 성공]', Path('notification-title.txt').read_text())
 
-    def test_managed_success_notice_is_cleared_without_creating_github_issue(self):
+    def test_managed_notice_remains_pending_until_gmail_success(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
                 patch('sys.argv', ['daily_schedule.py', 'notify']), \
                 patch.object(daily, 'gh') as gh:
@@ -108,7 +108,19 @@ class DailyScheduleTests(unittest.TestCase):
             Path('daily-state.json').write_text(json.dumps({'cycle':'2026-11-11','notice':'initial'}))
             daily.main()
             gh.assert_not_called()
-            self.assertIsNone(json.loads(Path('daily-state.json').read_text())['notice'])
+            self.assertEqual(json.loads(Path('daily-state.json').read_text())['notice'], 'initial')
+            # A failed/skipped Gmail step must leave the notice retryable.
+            self.assertEqual(daily.decide(json.loads(Path('daily-state.json').read_text()), at(9))[0], 'notify')
+    def test_gmail_success_acknowledges_pending_notice(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
+                patch('sys.argv', ['daily_schedule.py', 'sent']), \
+                patch.object(daily, 'now', return_value=at(8, 5)):
+            Path('daily-plan.json').write_text(json.dumps({'managed': True}))
+            Path('daily-state.json').write_text(json.dumps({'cycle':'2026-11-11','notice':'initial'}))
+            daily.main()
+            state = json.loads(Path('daily-state.json').read_text())
+            self.assertIsNone(state['notice'])
+            self.assertEqual(state['notice_sent_at'], at(8, 5).isoformat())
     def test_latest_persisted_state_is_restored_without_browser_or_login(self):
         state = self.acknowledged(self.new_state(), {'status': 'completed'}, at(8, 3))
         artifact = {'expired': False, 'created_at': '2026-11-11T00:00:00Z',
@@ -136,7 +148,7 @@ class DailyScheduleTests(unittest.TestCase):
             Path('notification-title.txt').write_text('실패 알림')
             daily.main()
             gh.assert_not_called()
-            self.assertIsNone(json.loads(Path('daily-state.json').read_text())['notice'])
+            self.assertEqual(json.loads(Path('daily-state.json').read_text())['notice'], 'initial')
 
 if __name__ == '__main__':
     unittest.main()

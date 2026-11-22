@@ -155,17 +155,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: python3 daily_schedule.py notify
-      - name: Save daily attempt state
-        if: ${{ always() && steps.daily.outputs.managed == 'true' && hashFiles('daily-state.json') != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: inven-daily-state
-          path: |
-            daily-state.json
-            notification-report.md
-            notification-title.txt
-          retention-days: 30
-          overwrite: true
       - name: Render Gmail report
         id: render
         if: ${{ always() && !cancelled() && steps.notice.outputs.notify == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') }}
@@ -194,6 +183,22 @@ jobs:
             echo "Apps Script relay not configured; retaining existing Gmail API sender."
             python3 gmail_send.py
           fi
+
+      - name: Acknowledge Gmail delivery
+        if: ${{ always() && steps.gmail.outcome == 'success' && steps.daily.outputs.managed == 'true' }}
+        run: python3 daily_schedule.py sent
+
+      - name: Save daily attempt state
+        if: ${{ always() && steps.daily.outputs.managed == 'true' && hashFiles('daily-state.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: inven-daily-state
+          path: |
+            daily-state.json
+            notification-report.md
+            notification-title.txt
+          retention-days: 30
+          overwrite: true
 
       - name: Save sanitized result
         if: ${{ always() && steps.daily.outputs.run == 'true' }}
