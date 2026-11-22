@@ -53,7 +53,7 @@ class Drive:
 
     def metadata(self, file_id, name):
         response = self.session.get(API + file_id, params={
-            'fields': 'id,name,parents,modifiedTime,version,headRevisionId'}, timeout=30)
+            'fields': 'id,name,parents,modifiedTime,version,headRevisionId,capabilities(canEdit,canReadRevisions,canDownload)'}, timeout=30)
         response.raise_for_status()
         item = response.json()
         if item['id'] != file_id or item['name'] != name or item.get('parents') != [FOLDER]:
@@ -196,7 +196,19 @@ class Drive:
         for revision in revisions:
             if revision['id'] != head:
                 response = self.session.delete(API + file_id + '/revisions/' + revision['id'], timeout=30)
-                response.raise_for_status()
+                if not response.ok:
+                    try:
+                        error = response.json().get('error', {})
+                        reason = ', '.join(item.get('reason', '') for item in error.get('errors', []) if item.get('reason'))
+                        message = error.get('message', response.text)
+                    except (ValueError, AttributeError):
+                        reason, message = '', response.text
+                    detail = f"Drive revision delete failed ({response.status_code})"
+                    if reason:
+                        detail += f" [{reason}]"
+                    if message:
+                        detail += f": {message[:500]}"
+                    raise RuntimeError(detail)
 
 
 def reclaim_delivery(drive, delivery_id):
@@ -289,8 +301,20 @@ def main():
     credentials = service_account.Credentials.from_service_account_info(
         json.loads(os.environ['WOW_DRIVE_SERVICE_ACCOUNT']), scopes=['https://www.googleapis.com/auth/drive'])
     drive = Drive(AuthorizedSession(credentials))
-    # Validate the destination before the browser is launched.
-    drive.metadata(delivery_id, 'filter-update.json')
+    # Validate the destination and report effective Drive capabilities without
+    # exposing file contents or credentials.
+    delivery_meta = drive.metadata(delivery_id, 'filter-update.json')
+    capabilities = delivery_meta.get('capabilities', {})
+    print('Drive delivery capabilities: ' + json.dumps({
+        key: capabilities.get(key) for key in ('canEdit', 'canReadRevisions', 'canDownload')
+    }, sort_keys=True))
+    backup_id = drive.find_previous_backup()
+    if backup_id:
+        backup_meta = drive.metadata(backup_id, 'filter-update-backup.json')
+        print('Drive backup capabilities: ' + json.dumps({
+            key: backup_meta.get('capabilities', {}).get(key)
+            for key in ('canEdit', 'canReadRevisions', 'canDownload')
+        }, sort_keys=True))
     archive = download(Path('poe-download'))
     sync(drive, delivery_id, archive)
 
