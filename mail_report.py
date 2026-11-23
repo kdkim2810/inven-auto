@@ -245,40 +245,30 @@ def linkify(value: str) -> str:
 
 
 def render_html(sections, overall, issue_url, run_url, date_label):
-    label = {"success": "전체 정상", "warning": "확인 필요", "failure": "실패 발생"}[overall]
-    overall_color, overall_bg, _ = {
-        "success": (GREEN, GREEN_BG, "전체 정상"),
-        "warning": (AMBER, AMBER_BG, "확인 필요"),
-        "failure": (RED, RED_BG, "실패 발생"),
-    }[overall]
-    cards = []
-    for index, section in enumerate(sections, 1):
-        color, tint, status = section.palette
-        items = "".join(
-            f'<li style="margin:7px 0;color:#B8C4D5;line-height:1.6">{linkify(x)}</li>'
-            for x in section.details
-        )
-        cards.append(
-            f'<tr><td style="padding:0 0 14px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #374151;border-radius:14px;background:#1F2937"><tr><td style="padding:18px 20px"><table role="presentation" width="100%"><tr><td style="font-size:18px;font-weight:700;color:#E5E7EB">{index:02d}. {html.escape(section.title)}</td><td align="right"><span style="display:inline-block;padding:7px 11px;border-radius:8px;background:{tint};color:{color};font-size:13px;font-weight:700">{status}</span></td></tr></table><p style="margin:14px 0 8px;color:#D1D5DB;font-size:15px;line-height:1.6">{html.escape(section.summary)}</p><ul style="padding-left:20px;margin:8px 0 0">{items}</ul></td></tr></table></td></tr>'
-        )
+    """Render the PNG once; keep HTML as a compact fallback, not a second report."""
     links = []
     if issue_url:
-        links.append(f'<a href="{html.escape(issue_url, quote=True)}" style="color:#7DB4FF">장애 추적 Issue</a>')
+        links.append(
+            f'<a href="{html.escape(issue_url, quote=True)}" style="color:#7DB4FF">장애 추적 Issue</a>'
+        )
     if run_url:
-        links.append(f'<a href="{html.escape(run_url, quote=True)}" style="color:#7DB4FF">오늘 실행 로그</a>')
+        links.append(
+            f'<a href="{html.escape(run_url, quote=True)}" style="color:#7DB4FF">오늘 실행 로그</a>'
+        )
     link_html = " &nbsp;·&nbsp; ".join(links) if links else "상세 링크는 실행 기록에서 확인할 수 있습니다."
-    return f'''<!doctype html><html lang="ko"><body style="margin:0;padding:24px 10px;background:#111827;font-family:Arial,'Malgun Gothic',sans-serif;color:#E5E7EB">
+    fallback = (
+        "자동화 보고서 이미지가 표시되지 않으면 아래 실행 로그에서 "
+        "인벤 자동화·WoW 백업·PoE 필터의 상세 결과를 확인하세요."
+    )
+    return f'''<!doctype html><html lang="ko"><body style="margin:0;padding:16px 10px;background:#111827;font-family:Arial,'Malgun Gothic',sans-serif;color:#E5E7EB">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#111827"><tr><td align="center">
 <table role="presentation" width="760" cellpadding="0" cellspacing="0" style="max-width:760px;width:100%;background:#111827">
-<tr><td style="padding:24px 28px;background:#0B1220;border:1px solid #374151;border-radius:18px;color:#fff">
-<div style="font-size:12px;letter-spacing:1.4px;color:#B9C9E2;font-weight:700">DAILY AUTOMATION REPORT</div>
-<div style="font-size:28px;font-weight:700;margin-top:12px;color:#F9FAFB">자동화 작업 종합 보고</div>
-<div style="font-size:14px;color:#CBD6E5;margin-top:8px">{html.escape(date_label)}</div>
-<div style="margin-top:18px"><span style="display:inline-block;padding:7px 12px;border-radius:8px;background:{overall_bg};color:{overall_color};font-size:13px;font-weight:700">{label}</span></div>
+<tr><td style="padding:0">
+<img src="cid:daily-report" alt="자동화 작업 종합 보고 이미지. 이미지가 보이지 않으면 아래 실행 로그를 확인하세요." width="760" style="display:block;width:100%;max-width:760px;height:auto;border:1px solid #374151;border-radius:14px">
 </td></tr>
-<tr><td style="padding:16px 0 12px"><img src="cid:daily-report" alt="자동화 작업 요약 이미지" width="760" style="display:block;width:100%;max-width:760px;height:auto;border:1px solid #374151;border-radius:14px"></td></tr>
-{''.join(cards)}
-<tr><td style="padding:16px 4px 4px;color:#AAB6C5;font-size:13px;line-height:1.7">상세 기록: {link_html}<br>이미지가 표시되지 않아도 위의 상세 결과와 링크를 확인할 수 있습니다.</td></tr>
+<tr><td style="padding:12px 4px 4px;color:#AAB6C5;font-size:13px;line-height:1.7">
+{html.escape(fallback)}<br>{link_html}
+</td></tr>
 </table></td></tr></table></body></html>'''
 
 def main():
