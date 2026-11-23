@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-from PIL import Image, ImageDraw, ImageFont
 
 WIDTH = 760
 BG, NAVY, TEXT, MUTED, BORDER, WHITE = "#111827", "#0B1220", "#E5E7EB", "#AAB6C5", "#374151", "#1F2937"
@@ -37,6 +36,7 @@ class Section:
 
 
 def font(size: int, bold: bool = False):
+    from PIL import ImageFont
     candidates = [
         "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf" if bold else "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc" if bold else "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
@@ -144,6 +144,7 @@ def wrap(draw, value, face, width):
 
 
 def render_png(sections, overall, date_label, output: Path):
+    from PIL import Image, ImageDraw
     # Match the HTML email's 760px content width to avoid horizontal clipping.
     width, pad = 760, 28
     inner = width - pad * 2
