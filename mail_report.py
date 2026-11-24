@@ -11,7 +11,7 @@ from typing import Iterable
 
 
 WIDTH = 760
-BG, NAVY, TEXT, MUTED, BORDER, WHITE = "#111827", "#0B1220", "#E5E7EB", "#AAB6C5", "#374151", "#1F2937"
+BG, NAVY, TEXT, MUTED, BORDER, WHITE, CARD = "#111827", "#0B1220", "#E5E7EB", "#AAB6C5", "#374151", "#F9FAFB", "#1F2937"
 GREEN, GREEN_BG = "#4ADE80", "#15372E"
 AMBER, AMBER_BG = "#FBBF24", "#3B2D16"
 BLUE, BLUE_BG = "#7DB4FF", "#1B2E4B"
@@ -60,10 +60,10 @@ def plain(value: str) -> str:
 def split_sections(markdown: str):
     result, title, lines = [], "", []
     for line in markdown.splitlines():
-        if line.startswith("### "):
+        if line.startswith("### ") or line.startswith("#### "):
             if title:
                 result.append((title, lines))
-            title, lines = line[4:].strip(), []
+            title, lines = line[5 if line.startswith("#### ") else 4:].strip(), []
         elif title and not line.startswith("<!--"):
             lines.append(line)
     if title:
@@ -94,6 +94,24 @@ def parse_report(markdown: str):
             status = "warning" if any(x in text for x in ("확인 필요", "불일치", "확인 불가", "로그 없음")) else "success"
             summary = next((x for x in clean if "PC 백업" in x), "PC 백업 결과")
             details = values(lines, ("처리:", "검사:", "Drive 파일 대조:", "다음 조치:"))
+        elif "해피대낙" in title:
+            rows = []
+            for line in lines:
+                if not line.strip().startswith("|"):
+                    continue
+                cells = [plain(cell).strip() for cell in line.strip().strip("|").split("|")]
+                if len(cells) >= 2 and cells[0] not in ("항목", "---") and cells[1] != "---":
+                    rows.append((cells[0], cells[1]))
+            result_value = next((value for key, value in rows if key == "결과"), "")
+            if "❌" in result_value or "실패" in result_value:
+                status = "failure"
+            elif any(token in result_value for token in ("⚠️", "⏸", "확인 필요", "설정 대기", "결과 불명")):
+                status = "warning"
+            else:
+                status = "success"
+            summary = "후기 등록 및 포인트 적립 결과"
+            details = [f"{key}: {value}" for key, value in rows
+                       if key not in ("결과", "작성 문구", "확인 단계", "재시도")][:7]
         elif "poe" in title.lower() or "필터" in title:
             if "PC 적용 및 파일 검증 완료" in text:
                 status = "success"
@@ -188,7 +206,7 @@ def render_png(sections, overall, date_label, output: Path):
     put(width-pad-22-badge_w/2, 58, overall_label, font(12, True), overall_color, "mm")
 
     y = 186
-    rounded((pad, y, width-pad, y+summary_h), 16, WHITE, BORDER)
+    rounded((pad, y, width-pad, y+summary_h), 16, CARD, BORDER)
     put(pad+20, y+16, "오늘의 핵심 요약", font(17, True), TEXT)
     gap, cell_w = 10, (inner - 40 - 2*10) // 3
     for index, section in enumerate(sections[:3]):
@@ -205,7 +223,7 @@ def render_png(sections, overall, date_label, output: Path):
     y += summary_h + 16
     for index, (section, height) in enumerate(zip(sections, heights), 1):
         color, tint, status_label = section.palette
-        rounded((pad, y, width-pad, y+height), 16, WHITE, BORDER)
+        rounded((pad, y, width-pad, y+height), 16, CARD, BORDER)
         left = pad+20
         right = width-pad-20
         put(left, y+17, f"{index:02d}", font(12, True), MUTED)
