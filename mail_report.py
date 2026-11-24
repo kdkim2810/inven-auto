@@ -131,8 +131,10 @@ def parse_report(markdown: str):
 
     if not sections:
         sections = [Section("자동화 결과", "warning", "보고서 내용을 찾지 못했습니다.", ["원본 보고서를 확인하세요."])]
+    # Pending is an expected lifecycle state (e.g. PoE waits for PC/Drive sync).
+    # Only actionable warnings should change the overall report status.
     overall = "failure" if any(x.status == "failure" for x in sections) else (
-        "warning" if any(x.status in ("warning", "pending") for x in sections) else "success")
+        "warning" if any(x.status == "warning" for x in sections) else "success")
     return sections, overall
 
 
@@ -159,6 +161,18 @@ def wrap(draw, value, face, width):
     if current:
         lines.append(current)
     return lines or [""]
+
+
+def save_optimized_png(image, output: Path):
+    """Use an indexed PNG to reduce inline-mail transfer size."""
+    from PIL import Image
+
+    indexed = image.convert("RGB").quantize(
+        colors=256,
+        method=Image.Quantize.FASTOCTREE,
+        dither=Image.Dither.FLOYDSTEINBERG,
+    )
+    indexed.save(output, format="PNG", optimize=True, compress_level=9)
 
 
 def render_png(sections, overall, date_label, output: Path):
@@ -287,7 +301,8 @@ def render_png(sections, overall, date_label, output: Path):
     rounded((pad, footer_top, width-pad, footer_top+footer_h), 15, NAVY, BORDER)
     put(pad+20, footer_top+14, "상세 원인과 실행 로그는 메일 본문의 링크에서 확인할 수 있습니다.", font(12, True), "#E5EAF2")
     put(pad+20, footer_top+39, "작업 성공 여부와 Drive·PC 반영 검증은 별도로 판정합니다.", font(11), "#AFC0D6")
-    image.save(output, format="PNG", optimize=True)
+    save_optimized_png(image, output)
+    print(f"Optimized report image: {output.stat().st_size:,} bytes")
 
 def linkify(value: str) -> str:
     escaped = html.escape(value)
