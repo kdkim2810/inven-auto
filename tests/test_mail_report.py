@@ -41,6 +41,36 @@ class MailReportHtmlTests(unittest.TestCase):
         self.assertEqual(sections[0].status, "warning")
         self.assertEqual(overall, "warning")
 
+
+    def test_expected_poe_pending_does_not_make_overall_report_need_attention(self):
+        markdown = """### 인벤 출석·마블
+- 출석: 완료
+
+### WoW 백업
+- PC 백업 성공
+
+### POE1 필터 자동 갱신
+- 상태: 필터 전달 완료 · PC 적용 확인 대기
+- PC 적용: 적용 예정 · PC 동기화 및 설치 파일 검증 대기
+- 다음 확인: PC가 켜지고 Drive 동기화가 끝난 뒤 자동 적용·검증됩니다.
+"""
+        sections, overall = parse_report(markdown)
+        poe = next(section for section in sections if "필터" in section.title)
+        self.assertEqual(poe.status, "pending")
+        self.assertEqual(overall, "success")
+
+    def test_actual_poe_error_still_marks_overall_as_warning(self):
+        markdown = """### 인벤 출석·마블
+- 출석: 완료
+
+### POE1 필터 자동 갱신
+- 상태: 확인 필요
+- 오류: 다운로드 실패
+"""
+        sections, overall = parse_report(markdown)
+        self.assertEqual(sections[-1].status, "warning")
+        self.assertEqual(overall, "warning")
+
     def test_html_shows_report_image_once_without_duplicate_report_cards(self):
         sections = [
             Section("인벤 출석·마블", "success", "출석·마블 및 보상 내역", ["출석: 완료"]),
