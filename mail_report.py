@@ -163,26 +163,64 @@ def wrap(draw, value, face, width):
 
 def render_png(sections, overall, date_label, output: Path):
     from PIL import Image, ImageDraw
-    # Match the HTML email's 760px content width to avoid horizontal clipping.
+
     width, pad = 760, 28
     inner = width - pad * 2
     title_font, section_font = font(27, True), font(18, True)
-    body_font, small_font, tiny_font = font(15), font(13), font(12)
+    body_font, small_font = font(15), font(13)
+    tiny_font, badge_font = font(11, True), font(10, True)
     probe = ImageDraw.Draw(Image.new("RGB", (width, 100), BG))
 
-    def wrapped_height(value, face, max_width, line_height):
-        return max(1, len(wrap(probe, value, face, max_width))) * line_height
+    def lines_for(value, face, max_width):
+        return wrap(probe, value, face, max_width)
 
-    def card_height(section):
-        detail_height = sum(wrapped_height(item, small_font, inner - 38, 20) + 7
-                            for item in section.details)
-        summary_height = wrapped_height(section.summary, body_font, inner - 30, 23)
-        return max(156, 100 + summary_height + 14 + detail_height + 18)
+    def line_height(value, face, max_width, leading):
+        return max(1, len(lines_for(value, face, max_width))) * leading
 
-    heights = [card_height(item) for item in sections]
-    summary_h = 132
-    total = 24 + 146 + 16 + summary_h + 16 + sum(heights) + max(0, len(heights)-1)*12 + 16 + 78 + 24
-    image = Image.new("RGB", (width, total), BG)
+    def short_title(section):
+        title = section.title.lower()
+        if "해피대낙" in section.title:
+            return "해피대낙"
+        if "인벤" in section.title or "출석" in section.title:
+            return "인벤 자동화"
+        if "백업" in section.title or "wow" in title:
+            return "WoW 백업"
+        if "poe" in title or "필터" in section.title:
+            return "PoE 필터"
+        return section.title
+
+    # A three-column summary grid expands to additional rows when new automations are added.
+    summary_cols = min(3, max(1, len(sections)))
+    summary_rows = (len(sections) + summary_cols - 1) // summary_cols
+    summary_gap = 10
+    summary_cell_w = (inner - 40 - (summary_cols - 1) * summary_gap) // summary_cols
+    summary_row_h = 62
+    summary_h = 54 + summary_rows * summary_row_h + max(0, summary_rows - 1) * 8 + 18
+
+    card_layouts = []
+    for section in sections:
+        badge_w = 94
+        title_max = inner - 40 - badge_w - 44
+        title_lines = lines_for(section.title, section_font, title_max)
+        title_h = max(28, min(2, len(title_lines)) * 22)
+        summary_lines = lines_for(section.summary, body_font, inner - 48)
+        detail_lines = [
+            lines_for(item, small_font, inner - 66)
+            for item in section.details[:7]
+        ]
+        content_h = 16 + title_h + 13 + len(summary_lines) * 22 + 12
+        content_h += sum(len(lines) * 19 + 7 for lines in detail_lines)
+        card_layouts.append((max(142, content_h + 18), title_lines[:2], summary_lines, detail_lines))
+
+    header_top, header_h = 22, 142
+    summary_top = header_top + header_h + 14
+    cards_top = summary_top + summary_h + 14
+    cards_total = sum(layout[0] for layout in card_layouts) + max(0, len(card_layouts)-1) * 12
+    footer_top = cards_top + cards_total + 14
+    footer_h = 68
+    total_h = footer_top + footer_h + 22
+
+    image = Image.new("RGB", (width, total_h), BG)
     draw = ImageDraw.Draw(image)
 
     def rounded(box, radius, fill, outline=None):
@@ -191,69 +229,64 @@ def render_png(sections, overall, date_label, output: Path):
     def put(x, y, value, face, color, anchor=None):
         draw.text((x, y), value, font=face, fill=color, anchor=anchor)
 
-    # Header: consistent 24px inset; badge aligned to the same right edge.
-    rounded((pad, 24, width-pad, 170), 18, NAVY)
-    put(pad+22, 43, "DAILY AUTOMATION REPORT", font(11, True), "#B9C9E2")
-    put(pad+22, 67, "자동화 작업 종합 보고", title_font, WHITE)
-    put(pad+22, 111, date_label, font(13), "#CBD6E5")
+    # Header: high-contrast title and a clearly separated overall status.
+    rounded((pad, header_top, width-pad, header_top+header_h), 18, NAVY, BORDER)
+    put(pad+22, header_top+18, "DAILY AUTOMATION REPORT", font(11, True), "#9FB8D8")
+    put(pad+22, header_top+43, "자동화 작업 종합 보고", title_font, "#FFFFFF")
+    put(pad+22, header_top+91, date_label, font(13), "#D1D9E6")
     overall_color, overall_bg, overall_label = {
         "success": (GREEN, GREEN_BG, "전체 정상"),
         "warning": (AMBER, AMBER_BG, "확인 필요"),
         "failure": (RED, RED_BG, "실패 발생"),
     }[overall]
     badge_w = 104
-    rounded((width-pad-22-badge_w, 43, width-pad-22, 73), 9, overall_bg)
-    put(width-pad-22-badge_w/2, 58, overall_label, font(12, True), overall_color, "mm")
+    rounded((width-pad-22-badge_w, header_top+18, width-pad-22, header_top+48), 9, overall_bg)
+    put(width-pad-22-badge_w/2, header_top+33, overall_label, badge_font, overall_color, "mm")
 
-    y = 186
-    rounded((pad, y, width-pad, y+summary_h), 16, CARD, BORDER)
-    put(pad+20, y+16, "오늘의 핵심 요약", font(17, True), TEXT)
-    gap, cell_w = 10, (inner - 40 - 2*10) // 3
-    for index, section in enumerate(sections[:3]):
-        x = pad+20 + index*(cell_w+gap)
+    # Summary: every automation receives a tile; no section silently disappears after the third.
+    rounded((pad, summary_top, width-pad, summary_top+summary_h), 16, CARD, BORDER)
+    put(pad+20, summary_top+14, "오늘의 핵심 요약", font(17, True), "#F3F6FB")
+    for index, section in enumerate(sections):
+        row, col = divmod(index, summary_cols)
+        x = pad+20 + col*(summary_cell_w+summary_gap)
+        y = summary_top+44 + row*(summary_row_h+8)
         color, tint, status_label = section.palette
-        rounded((x, y+52, x+cell_w, y+112), 10, tint)
-        short_title = ("인벤 자동화" if "인벤" in section.title or "출석" in section.title
-                       else "WoW 백업" if "백업" in section.title or "wow" in section.title.lower()
-                       else "PoE 필터" if "poe" in section.title.lower() or "필터" in section.title
-                       else section.title)
-        put(x+10, y+61, short_title, font(11, True), color)
-        put(x+10, y+84, status_label, font(11, True), TEXT)
+        rounded((x, y, x+summary_cell_w, y+summary_row_h), 10, tint)
+        put(x+11, y+10, short_title(section), tiny_font, color)
+        put(x+11, y+34, status_label, font(11, True), "#F3F6FB")
 
-    y += summary_h + 16
-    for index, (section, height) in enumerate(zip(sections, heights), 1):
+    # Detail cards: consistent title, status, summary and detail alignment.
+    y = cards_top
+    for index, (section, layout) in enumerate(zip(sections, card_layouts), 1):
+        height, title_lines, summary_lines, detail_lines = layout
         color, tint, status_label = section.palette
         rounded((pad, y, width-pad, y+height), 16, CARD, BORDER)
-        left = pad+20
-        right = width-pad-20
-        put(left, y+17, f"{index:02d}", font(12, True), MUTED)
-        title_x = left+32
-        # Reserve a fixed right column for the badge; title wraps instead of colliding.
+        left, right = pad+20, width-pad-20
+        put(left, y+16, f"{index:02d}", font(12, True), "#91A0B5")
         badge_w = 94
-        title_max = right-badge_w-12-title_x
-        title_lines = wrap(draw, section.title, section_font, title_max)
-        for line_no, line in enumerate(title_lines[:2]):
-            put(title_x, y+14+line_no*22, line, section_font, TEXT)
+        title_x = left+32
+        for line_no, line in enumerate(title_lines):
+            put(title_x, y+13+line_no*22, line, section_font, "#F3F6FB")
         rounded((right-badge_w, y+14, right, y+42), 8, tint)
-        put(right-badge_w/2, y+28, status_label, font(10, True), color, "mm")
+        put(right-badge_w/2, y+28, status_label, badge_font, color, "mm")
 
-        yy = y + 58 + max(0, len(title_lines[:2])-1)*22
-        for line in wrap(draw, section.summary, body_font, inner-44):
-            put(left, yy, line, body_font, TEXT)
+        yy = y + 16 + max(1, len(title_lines))*22 + 10
+        for line in summary_lines:
+            put(left, yy, line, body_font, "#E5EAF2")
             yy += 22
-        draw.line((left, yy+2, right, yy+2), fill=BORDER, width=1)
-        yy += 14
-        for detail in section.details:
-            for line in wrap(draw, detail, small_font, inner-58):
-                put(left+4, yy, "• " + line, small_font, "#B8C4D5")
-                yy += 20
+        draw.line((left, yy+1, right, yy+1), fill="#465367", width=1)
+        yy += 13
+        for lines in detail_lines:
+            for line_no, line in enumerate(lines):
+                prefix = "• " if line_no == 0 else "  "
+                put(left+2, yy, prefix+line, small_font, "#C4CEDD")
+                yy += 19
             yy += 7
         y += height + 12
 
-    footer_y = y if sections else 0
-    rounded((pad, footer_y, width-pad, footer_y+78), 15, NAVY)
-    put(pad+20, footer_y+17, "상세 원인과 실행 로그는 메일 본문의 링크에서 확인할 수 있습니다.", font(12, True), WHITE)
-    put(pad+20, footer_y+43, "작업 성공과 Drive·PC 반영 검증은 별도로 판정합니다.", font(11), "#B9C9E2")
+    rounded((pad, footer_top, width-pad, footer_top+footer_h), 15, NAVY, BORDER)
+    put(pad+20, footer_top+14, "상세 원인과 실행 로그는 메일 본문의 링크에서 확인할 수 있습니다.", font(12, True), "#E5EAF2")
+    put(pad+20, footer_top+39, "작업 성공 여부와 Drive·PC 반영 검증은 별도로 판정합니다.", font(11), "#AFC0D6")
     image.save(output, format="PNG", optimize=True)
 
 def linkify(value: str) -> str:
