@@ -174,6 +174,14 @@ def refresh_state(data, password, account):
             refreshed = json.load(response)
     except HTTPError as exc:
         if exc.code in (400, 401, 403):
+            if os.getenv('HAPPY_ALLOW_GOOGLE_LOGIN') == 'true':
+                # A rejected rotating refresh token may be stale because another
+                # browser context refreshed the copied session. Discard only the
+                # unusable auth state; keep the daily review ledger and re-auth
+                # through the dedicated GitHub browser session below.
+                data['storage'] = {}
+                save_state(data, password, account)
+                return False
             raise TaskError('해피대낙 갱신 토큰이 만료·취소되어 세션 재등록이 필요합니다.', False, session_required=True) from None
         raise TaskError('해피대낙 세션 갱신 서버 일시 오류. 1시간 후 재시도합니다.') from None
     except (URLError, TimeoutError, OSError, ValueError):
@@ -464,12 +472,10 @@ def report(result):
          '재등록하지 않음 (중복 방지)' if result.get('status') == 'review_unknown' else '없음'),
     ]
     action = (
-        '\n**⚠️ 해피대낙 세션 갱신 필요 — 자동 갱신으로 복구할 수 없어 직접 재등록해야 합니다.**\n\n'
-        '1. 해피대낙에서 다시 로그인합니다.\n'
-        '2. 확장 프로그램에서 **해피대낙 세션 복사**를 누릅니다.\n'
-        '3. [운영 저장소 Secrets](https://github.com/kdkim2810/inven-auto/settings/secrets/actions)의 '
-        '**HAPPY_STORAGE_STATE_RAW**를 새 값으로 저장합니다.\n\n'
-        '세션 값이나 비밀번호를 메일 답장으로 보내지 마세요.\n'
+        '\n**⚠️ 자동 Google 재로그인도 완료되지 않았습니다.**\n\n'
+        '자동화 전용 브라우저에서 Google 로그인을 다시 시도했지만 인증을 완료하지 못했습니다. '
+        'Google 보안 확인 또는 CAPTCHA가 차단한 경우에만 [실행 로그](https://github.com/kdkim2810/inven-auto/actions)를 확인하세요.\n\n'
+        '세션 값이나 비밀번호를 메일로 보내거나 PC 세션을 다시 복사하지 마세요.\n'
     ) if result.get('session_required') else ''
     return '\n#### 해피대낙 후기\n\n' + action + '\n| 항목 | 결과 |\n|---|---|\n' + ''.join(
         f'| {cell(name)} | {cell(value)} |\n' for name, value in rows)
