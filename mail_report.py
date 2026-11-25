@@ -37,9 +37,11 @@ class Section:
 
 def font(size: int, bold: bool = False):
     from PIL import ImageFont
+    # Use one Noto Sans CJK family for consistent Korean glyph shapes.
+    # Keep Nanum Gothic as a fallback for environments without Noto.
     candidates = [
-        "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf" if bold else "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc" if bold else "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf" if bold else "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
     ]
     for path in candidates:
         if Path(path).exists():
@@ -180,9 +182,9 @@ def render_png(sections, overall, date_label, output: Path):
 
     width, pad = 760, 28
     inner = width - pad * 2
-    title_font, section_font = font(27, True), font(18, True)
-    body_font, small_font = font(15), font(13)
-    tiny_font, badge_font = font(11, True), font(10, True)
+    title_font, section_font = font(27, True), font(19, True)
+    body_font, small_font = font(15), font(14)
+    tiny_font, badge_font = font(12, True), font(11, True)
     probe = ImageDraw.Draw(Image.new("RGB", (width, 100), BG))
 
     def lines_for(value, face, max_width):
@@ -216,14 +218,14 @@ def render_png(sections, overall, date_label, output: Path):
         badge_w = 94
         title_max = inner - 40 - badge_w - 44
         title_lines = lines_for(section.title, section_font, title_max)
-        title_h = max(28, min(2, len(title_lines)) * 22)
+        title_h = max(30, min(2, len(title_lines)) * 24)
         summary_lines = lines_for(section.summary, body_font, inner - 48)
         detail_lines = [
             lines_for(item, small_font, inner - 66)
             for item in section.details[:7]
         ]
         content_h = 16 + title_h + 13 + len(summary_lines) * 22 + 12
-        content_h += sum(len(lines) * 19 + 7 for lines in detail_lines)
+        content_h += sum(len(lines) * 21 + 8 for lines in detail_lines)
         card_layouts.append((max(142, content_h + 18), title_lines[:2], summary_lines, detail_lines))
 
     header_top, header_h = 22, 142
@@ -280,11 +282,11 @@ def render_png(sections, overall, date_label, output: Path):
         badge_w = 94
         title_x = left+32
         for line_no, line in enumerate(title_lines):
-            put(title_x, y+13+line_no*22, line, section_font, "#F3F6FB")
+            put(title_x, y+13+line_no*24, line, section_font, "#F3F6FB")
         rounded((right-badge_w, y+14, right, y+42), 8, tint)
         put(right-badge_w/2, y+28, status_label, badge_font, color, "mm")
 
-        yy = y + 16 + max(1, len(title_lines))*22 + 10
+        yy = y + 16 + max(1, len(title_lines))*24 + 10
         for line in summary_lines:
             put(left, yy, line, body_font, "#E5EAF2")
             yy += 22
@@ -294,8 +296,8 @@ def render_png(sections, overall, date_label, output: Path):
             for line_no, line in enumerate(lines):
                 prefix = "• " if line_no == 0 else "  "
                 put(left+2, yy, prefix+line, small_font, "#C4CEDD")
-                yy += 19
-            yy += 7
+                yy += 21
+            yy += 8
         y += height + 12
 
     rounded((pad, footer_top, width-pad, footer_top+footer_h), 15, NAVY, BORDER)
@@ -327,7 +329,7 @@ def render_html(sections, overall, issue_url, run_url, date_label):
         "자동화 보고서 이미지가 표시되지 않으면 아래 실행 로그에서 "
         "인벤 자동화·WoW 백업·PoE 필터의 상세 결과를 확인하세요."
     )
-    return f'''<!doctype html><html lang="ko"><body style="margin:0;padding:16px 10px;background:#111827;font-family:Arial,'Malgun Gothic',sans-serif;color:#E5E7EB">
+    return f'''<!doctype html><html lang="ko"><body style="margin:0;padding:16px 10px;background:#111827;font-family:'Noto Sans CJK KR','Noto Sans KR','Malgun Gothic',sans-serif;color:#E5E7EB">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#111827"><tr><td align="center">
 <table role="presentation" width="760" cellpadding="0" cellspacing="0" style="max-width:760px;width:100%;background:#111827">
 <tr><td style="padding:0">

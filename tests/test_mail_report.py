@@ -87,6 +87,11 @@ class MailReportHtmlTests(unittest.TestCase):
         self.assertIn("이미지가 표시되지 않으면", result)
         self.assertIn("https://example.com/run", result)
 
+    def test_html_uses_consistent_korean_font_stack(self):
+        result = render_html([], "success", None, None, "일일 점검 결과")
+        self.assertIn("Noto Sans CJK KR", result)
+        self.assertIn("Noto Sans KR", result)
+
     def test_html_fallback_does_not_require_inline_image_to_explain_next_step(self):
         result = render_html([], "warning", None, None, "일일 점검 결과")
         self.assertIn("alt=", result)
