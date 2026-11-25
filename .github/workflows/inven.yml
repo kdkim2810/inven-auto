@@ -162,7 +162,7 @@ jobs:
           REPORT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y fonts-nanum
+          sudo apt-get install -y fonts-nanum fonts-noto-cjk
           python3 mail_report.py --date-label "$(TZ=Asia/Seoul date +'%Y-%m-%d 일일 점검')"
 
       - name: Send Gmail daily report via Apps Script relay
@@ -229,7 +229,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install "Pillow>=10.0.0" "requests>=2.31.0"
           sudo apt-get update
-          sudo apt-get install -y fonts-nanum
+          sudo apt-get install -y fonts-nanum fonts-noto-cjk
       - name: Create clearly marked sample report
         run: |
           cat > mail-test-report.md <<'EOF'
