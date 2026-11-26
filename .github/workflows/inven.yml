@@ -136,7 +136,7 @@ jobs:
           python -m pip install google-auth requests || true
           python wow_backup_report.py || printf '\n#### 오늘 와우 백업\n\n- 확인 불가 (점검 프로그램 오류)\n' >> notification-report.md
       - name: Update PoE filters independently
-        if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' && steps.notice.outputs.notify == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') && steps.install.outcome == 'success' }}
+        if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' && steps.notice.outputs.notify == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') && steps.install.outcome == 'success' && vars.POE_FILTER_UPDATES_ENABLED == 'true' }}
         id: poe
         continue-on-error: true
         env:
@@ -148,6 +148,7 @@ jobs:
         env:
           WOW_DRIVE_SERVICE_ACCOUNT: ${{ secrets.WOW_DRIVE_SERVICE_ACCOUNT }}
           POE_SYNC_OUTCOME: ${{ steps.poe.outcome }}
+          POE_FILTER_UPDATES_ENABLED: ${{ vars.POE_FILTER_UPDATES_ENABLED || 'false' }}
         run: python3 poe_filter_report.py
       - name: Notify initial result or recovery
         if: ${{ always() && !cancelled() && steps.notice.outputs.notify == 'true' }}
