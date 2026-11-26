@@ -150,7 +150,7 @@ def main():
                   "**재개 방법:** GitHub 저장소 변수 "
                   "`POE_FILTER_UPDATES_ENABLED`를 `true`로 변경하면 다음 일일 실행부터 자동 갱신이 재개됩니다.")
         with report.open("a", encoding="utf-8") as out:
-            out.write("\\n---\\n\\n### POE1 필터 자동 갱신\\n\\n" + result + "\\n")
+            out.write("\n---\n\n### POE1 필터 자동 갱신\n\n" + result + "\n")
         print("PoE filter update paused by repository variable.")
         return
     try:
