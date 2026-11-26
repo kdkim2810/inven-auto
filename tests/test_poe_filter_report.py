@@ -22,14 +22,14 @@ class FilterReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "notification-report.md"
             target.write_text("# Daily report\\n", encoding="utf-8")
-            with patch("poe_filter_report.Path", return_value=target), \\
-                 patch.dict(os.environ, {"POE_FILTER_UPDATES_ENABLED": "false"}):
+            with patch("poe_filter_report.Path", return_value=target), patch.dict(
+                os.environ, {"POE_FILTER_UPDATES_ENABLED": "false"}
+            ):
                 main()
             text = target.read_text(encoding="utf-8")
             self.assertIn("시즌 오프 · 자동 업데이트 일시 중지", text)
             self.assertIn("기존 PC 필터와 Google Drive 전달 파일은 변경하지 않았습니다", text)
             self.assertIn("POE_FILTER_UPDATES_ENABLED", text)
-
 
     def pc_record(self, **changes):
         value = {'status': 'ok', 'updater_version': 3, 'bundle_id': 'a' * 64,
