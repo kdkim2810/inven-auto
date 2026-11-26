@@ -15,3 +15,25 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s tests -v
+
+  happy-login-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      HAPPY_GOOGLE_EMAIL: ${{ secrets.HAPPY_GOOGLE_EMAIL }}
+      HAPPY_GOOGLE_PASSWORD: ${{ secrets.HAPPY_GOOGLE_PASSWORD }}
+      HAPPY_SESSION_ENCRYPTED: ${{ secrets.HAPPY_SESSION_ENCRYPTED }}
+      HAPPY_STORAGE_STATE_RAW: ${{ secrets.HAPPY_STORAGE_STATE_RAW }}
+      HAPPY_ALLOW_GOOGLE_LOGIN: 'true'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Happy dependencies and Chromium
+        run: |
+          python -m pip install -r happy-requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: Real Google login and session persistence check (no review submission)
+        run: python happy.py --check
