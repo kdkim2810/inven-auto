@@ -465,9 +465,10 @@ def report(result):
     ]
     action = (
         '\n**⚠️ 해피대낙 세션 갱신 필요 — 자동 갱신으로 복구할 수 없어 직접 재등록해야 합니다.**\n\n'
-        '1. 해피대낙에서 다시 로그인합니다.\n'
-        '2. 확장 프로그램에서 **해피대낙 세션 복사**를 누릅니다.\n'
-        '3. [운영 저장소 Secrets](https://github.com/kdkim2810/inven-auto/settings/secrets/actions)의 '
+        '**[① 해피대낙 로그인 페이지 열기](https://www.xn--b20bo9bgx6cnga.com/login/)**\n\n'
+        '1. 위 링크에서 구글 로그인을 완료합니다.\n'
+        '2. 브라우저 확장 프로그램에서 **해피대낙 세션 복사**를 누릅니다.\n'
+        '3. [② GitHub 세션 저장 화면 열기](https://github.com/kdkim2810/inven-auto/settings/secrets/actions)에서 '
         '**HAPPY_STORAGE_STATE_RAW**를 새 값으로 저장합니다.\n\n'
         '세션 값이나 비밀번호를 메일 답장으로 보내지 마세요.\n'
     ) if result.get('session_required') else ''
