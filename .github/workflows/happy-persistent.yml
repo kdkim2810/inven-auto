@@ -1,0 +1,43 @@
+name: HappyDaenak persistent browser pilot
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'setup: visible one-time Google sign-in / check: restart persistence test'
+        required: true
+        default: setup
+        type: choice
+        options: [setup, check]
+
+permissions:
+  contents: read
+
+jobs:
+  persistent-browser:
+    runs-on: [self-hosted, windows, x64, happy-persistent]
+    timeout-minutes: 15
+    env:
+      HAPPY_GOOGLE_EMAIL: ${{ secrets.HAPPY_GOOGLE_EMAIL }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install HappyDaenak browser dependencies
+        shell: pwsh
+        run: |
+          python -m pip install -r happy-requirements.txt
+          python -m playwright install chromium
+      - name: Set stable Windows profile path
+        shell: pwsh
+        run: |
+          $profile = Join-Path $env:LOCALAPPDATA "HappyDaenak\ChromeProfile"
+          "HAPPY_PROFILE_DIR=$profile" >> $env:GITHUB_ENV
+          Write-Host "Persistent profile: $profile"
+      - name: Open browser for one-time manual Google sign-in
+        if: inputs.mode == 'setup'
+        run: python happy_persistent.py --setup --wait-seconds 600
+      - name: Verify session after browser restart (no review submission)
+        if: inputs.mode == 'check'
+        run: python happy_persistent.py --check
