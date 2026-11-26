@@ -31,6 +31,7 @@ class Section:
             "success": (GREEN, GREEN_BG, "정상 완료"),
             "warning": (AMBER, AMBER_BG, "확인 필요"),
             "pending": (BLUE, BLUE_BG, "적용 대기"),
+            "paused": (AMBER, AMBER_BG, "일시 중지"),
             "failure": (RED, RED_BG, "실패"),
         }[self.status]
 
@@ -115,7 +116,9 @@ def parse_report(markdown: str):
             details = [f"{key}: {value}" for key, value in rows
                        if key not in ("결과", "작성 문구", "확인 단계", "재시도")][:7]
         elif "poe" in title.lower() or "필터" in title:
-            if "PC 적용 및 파일 검증 완료" in text:
+            if any(x in text for x in ("시즌 오프", "자동 업데이트 일시 중지", "업데이트 일시 중지")):
+                status = "paused"
+            elif "PC 적용 및 파일 검증 완료" in text:
                 status = "success"
             elif "PC 적용 확인 대기" in text or "적용 확인 대기" in text:
                 status = "pending"
@@ -133,7 +136,7 @@ def parse_report(markdown: str):
 
     if not sections:
         sections = [Section("자동화 결과", "warning", "보고서 내용을 찾지 못했습니다.", ["원본 보고서를 확인하세요."])]
-    # Pending is an expected lifecycle state (e.g. PoE waits for PC/Drive sync).
+    # Pending and paused are informational PoE lifecycle states, not failures.
     # Only actionable warnings should change the overall report status.
     overall = "failure" if any(x.status == "failure" for x in sections) else (
         "warning" if any(x.status == "warning" for x in sections) else "success")
