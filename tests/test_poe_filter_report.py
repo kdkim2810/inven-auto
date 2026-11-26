@@ -21,7 +21,7 @@ class FilterReportTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "notification-report.md"
-            target.write_text("# Daily report\\n", encoding="utf-8")
+            target.write_text("# Daily report" + chr(10), encoding="utf-8")
             with patch("poe_filter_report.Path", return_value=target), patch.dict(
                 os.environ, {"POE_FILTER_UPDATES_ENABLED": "false"}
             ):
