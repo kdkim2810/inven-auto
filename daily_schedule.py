@@ -127,7 +127,7 @@ def main():
         action, state = decide(state, current)
         # The legacy 20:00 external dispatch is only a harmless state check.
         if os.getenv('GITHUB_EVENT_NAME') == 'workflow_dispatch' and current.hour != 8:
-            action = 'idle'
+            action = 'run' if os.getenv('FORCE_RUN') == 'true' else 'idle'
         STATE.write_text(json.dumps(state))
         PLAN.write_text(json.dumps({'managed': True, 'action': action}))
         output(run=action == 'run', notify_only=action == 'notify', managed=True)
