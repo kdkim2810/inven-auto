@@ -216,7 +216,7 @@ def render_png(sections, overall, date_label, output: Path):
     card_layouts = []
     for section in sections:
         badge_w = 94
-        title_max = inner - 40 - badge_w - 44
+        title_max = inner - 40 - badge_w - 42 - 18
         title_lines = lines_for(section.title, section_font, title_max)
         title_h = max(30, min(2, len(title_lines)) * 24)
         summary_lines = lines_for(section.summary, body_font, inner - 48)
@@ -278,11 +278,16 @@ def render_png(sections, overall, date_label, output: Path):
         color, tint, status_label = section.palette
         rounded((pad, y, width-pad, y+height), 16, CARD, BORDER)
         left, right = pad+20, width-pad-20
-        put(left, y+16, f"{index:02d}", font(12, True), "#91A0B5")
+        # Use a fixed number column and vertical middle anchors so the number,
+        # title (one or two lines), and status badge share the same visual center.
+        put(left, y+28, f"{index:02d}", font(12, True), "#91A0B5", "lm")
         badge_w = 94
-        title_x = left+32
-        for line_no, line in enumerate(title_lines):
-            put(title_x, y+13+line_no*24, line, section_font, "#F3F6FB")
+        title_x = left+42
+        if len(title_lines) == 1:
+            put(title_x, y+28, title_lines[0], section_font, "#F3F6FB", "lm")
+        else:
+            for line_no, line in enumerate(title_lines):
+                put(title_x, y+16+line_no*24, line, section_font, "#F3F6FB", "lm")
         rounded((right-badge_w, y+14, right, y+42), 8, tint)
         put(right-badge_w/2, y+28, status_label, badge_font, color, "mm")
 
