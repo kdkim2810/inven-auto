@@ -142,6 +142,17 @@ def main():
     report = Path("notification-report.md")
     if not report.exists():
         return
+    # Season-off pause: do not contact Drive or run the FilterBlade updater.
+    if os.environ.get("POE_FILTER_UPDATES_ENABLED", "false").lower() != "true":
+        result = ("**상태: 시즌 오프 · 자동 업데이트 일시 중지**\n\n"
+                  "PoE1 시즌 종료에 따라 필터 원본 확인·다운로드·클라우드 전달을 건너뛰었습니다. "
+                  "기존 PC 필터와 Google Drive 전달 파일은 변경하지 않았습니다.\n\n"
+                  "**재개 방법:** GitHub 저장소 변수 "
+                  "`POE_FILTER_UPDATES_ENABLED`를 `true`로 변경하면 다음 일일 실행부터 자동 갱신이 재개됩니다.")
+        with report.open("a", encoding="utf-8") as out:
+            out.write("\\n---\\n\\n### POE1 필터 자동 갱신\\n\\n" + result + "\\n")
+        print("PoE filter update paused by repository variable.")
+        return
     try:
         result = lookup(datetime.now(timezone.utc))
     except Exception as exc:
