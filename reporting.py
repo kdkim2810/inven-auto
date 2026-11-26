@@ -102,13 +102,14 @@ def render(report):
         lines += [str(i) + '. ' + a for i, a in enumerate(f['actions'], 1)]
     def cell(value):
         return str(value).replace('|', r'\|').replace('\n', ' ')
-    lines += ['#### 📋 처리 결과', '',
+    lines += ['#### 처리 결과', '',
               '- **로그인:** ' + cell(report.get('login', '시작 전')),
               '- **출석:** ' + cell(report.get('attendance', '시작 전')),
               '- **마블:** ' + cell(report.get('marble', '시작 전')),
               '- **보상 쪽지:** ' + cell(report.get('notes', '시작 전')) + f" · 새로 읽음 {report.get('notes_read', 0)}통",
               f"- **주사위:** 무료 {report.get('free_rolls',0)}회 / 추가 {report.get('paid_rolls',0)}회", '',
-              '#### 🎁 이번 실행 보상', '',
+              '#### 이번 실행 보상', '',
+              '이번 실행에서 새로 확인된 보상만 표시합니다. 이전 실행분은 오늘 마블 누적에 포함됩니다.', '',
               '- **출석:** ' + cell(report.get('attendance_reward_label', '이번 실행에서 별도 보상 수치 확인 없음')) + ' (마블과 별도)']
     net = report.get('marble_net')
     gross, cost = report.get('marble_gross_ini'), report.get('purchase_cost')
