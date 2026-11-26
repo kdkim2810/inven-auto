@@ -484,7 +484,7 @@ def main():
     parser.add_argument('--notify', action='store_true')
     parser.add_argument('--retry', action='store_true')
     args = parser.parse_args()
-    if args.morning and not 8 <= now().hour < 12:
+    if args.morning and not 8 <= now().hour < 12 and os.getenv('HAPPY_FORCE_REVIEW') != 'true':
         return
     if args.append:
         try:
