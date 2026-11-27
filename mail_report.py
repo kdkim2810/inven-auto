@@ -51,6 +51,11 @@ def font(size: int, bold: bool = False):
 
 
 def plain(value: str) -> str:
+    # Replace checkbox glyphs with Korean labels before rasterizing.
+    value = value.replace("☒", "실패").replace("☑", "완료")
+    value = value.replace("☐", "미완료").replace("□", "미완료")
+    # Strip pictographs unsupported by the monochrome CJK font to prevent tofu squares.
+    value = re.sub(r"[\U0001F000-\U0001FAFF\U00002600-\U000027BF\uFE0F\u200D]", "", value)
     value = re.sub(r"!\[([^\]]*)\]\([^)]+\)", r"\1", value)
     value = re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)", r"\1", value)
     value = re.sub(chr(96) + r"([^" + chr(96) + r"]+)" + chr(96), r"\1", value)
@@ -219,7 +224,7 @@ def render_png(sections, overall, date_label, output: Path):
     card_layouts = []
     for section in sections:
         badge_w = 94
-        title_max = inner - 40 - badge_w - 42 - 18
+        title_max = inner - 40 - badge_w - 56 - 18
         title_lines = lines_for(section.title, section_font, title_max)
         title_h = max(30, min(2, len(title_lines)) * 24)
         summary_lines = lines_for(section.summary, body_font, inner - 48)
@@ -285,7 +290,7 @@ def render_png(sections, overall, date_label, output: Path):
         # title (one or two lines), and status badge share the same visual center.
         put(left, y+28, f"{index:02d}", font(12, True), "#91A0B5", "lm")
         badge_w = 94
-        title_x = left+42
+        title_x = left+56
         if len(title_lines) == 1:
             put(title_x, y+28, title_lines[0], section_font, "#F3F6FB", "lm")
         else:
