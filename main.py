@@ -4,6 +4,7 @@ No hidden API endpoints, CAPTCHA solvers, cookie export, or retrying payments.
 Run `python main.py --check-only` first to test login/selectors without rewards.
 """
 import argparse
+import json
 import os
 import re
 import time
@@ -12,6 +13,7 @@ from zoneinfo import ZoneInfo
 from urllib.parse import urljoin, urlsplit
 
 from core import Budget, StopRun, delta_logs, parse_counts, parse_log_rows, purchase_price
+from inven_exp import earned_between, forecast as exp_forecast, parse_progress_text, record_day
 
 from reporting import base_report, failure, publish
 
@@ -85,6 +87,7 @@ class Bot:
         self.dialog_stop = None
         self.alerts = []
         self.report = ProgressReport(base_report())
+        self.experience_before = None
         self.dialog_code = 'PROCESS_STOPPED'
         page.on("dialog", self.dialog)
 
@@ -175,6 +178,80 @@ class Bot:
                 continue
             raise StopRun(f'페이지 연결 실패: {reason}. 페이지 조회 {attempt}회 후 중단했습니다. 보상 버튼과 구매는 재시도하지 않았습니다.', 'NETWORK') from None
 
+    def read_member_progress(self):
+        """Read the signed-in account's Inven inventory card; never infer missing EXP."""
+        progress = None
+        try:
+            if self.page.locator(".inventory-section .tooltip-exp").count() == 0:
+                self.goto("https://www.inven.co.kr/member/skill/")
+            section = self.page.locator(".inventory-section").first
+            if section.count():
+                char_nick = section.get_attribute("data-charnick")
+                if char_nick and char_nick.strip() != self.nickname:
+                    return None
+                level_img = section.locator('.right_info .nickname img[alt^="Lv"]').first
+                if level_img.count() == 0:
+                    level_img = section.locator('img[alt^="Lv"]').first
+                exp_node = section.locator(".tooltip-exp .tooltip_wrap").first
+                if level_img.count() and exp_node.count():
+                    progress = parse_progress_text(
+                        level_img.get_attribute("alt") or "",
+                        exp_node.text_content() or "")
+            if progress is None:
+                body = self.page.locator("body").inner_text()
+                level_match = re.search(r"Lv\s*(\d+)", body, re.I)
+                exp_match = re.search(
+                    r"EXP\s*([\d,]+)\s*\(([\d,]+)%\)\s*/\s*([\d,]+)",
+                    body, re.I)
+                if level_match and exp_match and self.nickname in body:
+                    progress = parse_progress_text(
+                        "Lv" + level_match.group(1), exp_match.group(0))
+        except Exception:
+            progress = None
+        finally:
+            if "inven.co.kr/attendance/" not in self.page.url:
+                try:
+                    self.goto("https://www.inven.co.kr/attendance/")
+                    self.account_check()
+                except Exception:
+                    progress = None
+        return progress
+
+    def capture_experience_after(self):
+        self.report["phase"] = "인벤 레벨·경험치 재확인"
+        after = self.read_member_progress()
+        if not after:
+            self.report["experience_progress_status"] = "인벤 프로필의 레벨·경험치 영역을 확인하지 못함"
+            return
+        self.report["experience_after"] = after
+        earned = earned_between(self.experience_before, after)
+        self.report["experience_run_earned"] = earned
+        if earned is None:
+            self.report["experience_progress_status"] = "실행 전후 경험치 차이를 확정하지 못해 통계에서 제외"
+        else:
+            history_path = "inven-exp-history.json"
+            try:
+                with open(history_path, encoding="utf-8") as stream:
+                    history = json.load(stream)
+            except (OSError, ValueError):
+                history = {"days": []}
+            today = datetime.now(ZoneInfo("Asia/Seoul")).strftime("%Y-%m-%d")
+            history = record_day(history, today, earned)
+            with open(history_path, "w", encoding="utf-8") as stream:
+                json.dump(history, stream, ensure_ascii=False, indent=2)
+            today_total = next(
+                (item["xp"] for item in history.get("days", []) if item.get("date") == today), 0)
+            stats = exp_forecast(history, today, after["total"] - after["current"])
+            self.report["experience_progress"] = {
+                **after,
+                "earned_run": earned,
+                "earned_today": today_total,
+                "average_days": stats["days"] if stats else 0,
+                "average_daily": stats["average"] if stats else None,
+                "eta_days": stats["eta_days"] if stats else None,
+            }
+            self.report["experience_progress_status"] = "확인 완료"
+
     def account_check(self):
         self.report["phase"] = "로그인한 계정과 닉네임 확인"
         self.page.locator("#invenAttendCheck").wait_for()
@@ -221,6 +298,9 @@ class Bot:
                 raise StopRun('로그인 제출 후에도 로그인 입력 화면이 남았고, 출석 페이지에서 본인 계정도 확인되지 않았습니다.', 'AUTH_FAILED') from None
             raise
         self.report["login"] = "로그인 성공; 본인 닉네임 확인 완료; " + self.report['login_transition']
+        if not self.check_only:
+            self.report["phase"] = "실행 전 인벤 레벨·경험치 확인"
+            self.experience_before = self.read_member_progress()
 
     def attend(self):
         self.report["phase"] = "오늘 출석 횟수 읽기"
@@ -526,6 +606,8 @@ def main():
                 bot.login()
                 bot.attend()
                 bot.complete_daily_tasks()
+                if not args.check_only and bot.experience_before:
+                    bot.capture_experience_after()
                 bot.guard()
                 report['status'] = 'check_passed' if args.check_only else 'completed'
                 report['phase'] = '전체 처리 및 손익 확인 완료'
@@ -533,6 +615,12 @@ def main():
                 record_error(report, exc)
             finally:
                 if bot:
+                    if (not args.check_only and bot.experience_before
+                            and 'experience_after' not in report):
+                        try:
+                            bot.capture_experience_after()
+                        except Exception:
+                            report['experience_progress_status'] = '실행 후 경험치 확인 중 오류; 통계에서 제외'
                     report['purchase_reserved'] = bot.budget.reserved
                 for resource in (context, browser):
                     if resource:
