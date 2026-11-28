@@ -102,6 +102,23 @@ def render(report):
         lines += [str(i) + '. ' + a for i, a in enumerate(f['actions'], 1)]
     def cell(value):
         return str(value).replace('|', r'\|').replace('\n', ' ')
+    progress = report.get('experience_progress') or report.get('experience_after')
+    if progress:
+        lines += ['', '#### 인벤 레벨·경험치', '',
+                  f"- **현재 레벨:** Lv{progress['level']}",
+                  f"- **현재 경험치:** {progress['current']:,} / {progress['total']:,} ({progress['percent']}%) · 다음 레벨까지 {progress['total'] - progress['current']:,} EXP"]
+        detail = report.get('experience_progress', {})
+        if detail.get('earned_run') is not None:
+            lines.append(f"- **이번 자동화 획득 경험치:** {detail['earned_run']:,} EXP")
+        if detail.get('earned_today') is not None:
+            lines.append(f"- **오늘 로그인·마블 누적:** {detail['earned_today']:,} EXP")
+        if detail.get('average_daily') is not None:
+            lines.append(f"- **최근 {detail['average_days']}일 일평균:** {detail['average_daily']:,.1f} EXP · 다음 레벨 예상 {detail['eta_days']}일" if detail.get('eta_days') is not None else f"- **최근 {detail['average_days']}일 일평균:** {detail['average_daily']:,.1f} EXP · 예상 일수 계산 대기")
+        elif detail.get('average_days'):
+            lines.append(f"- **레벨업 예상:** 경험치 통계 수집 중 ({detail['average_days']}일 기록; 3일 이상부터 계산)")
+    elif report.get('experience_progress_status'):
+        lines += ['', '#### 인벤 레벨·경험치', '',
+                  '- ' + report['experience_progress_status']]
     lines += ['#### 처리 결과', '',
               '- **로그인:** ' + cell(report.get('login', '시작 전')),
               '- **출석:** ' + cell(report.get('attendance', '시작 전')),
