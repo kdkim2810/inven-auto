@@ -290,7 +290,7 @@ def render_png(sections, overall, date_label, output: Path):
         # title (one or two lines), and status badge share the same visual center.
         put(left, y+28, f"{index:02d}", font(12, True), "#91A0B5", "lm")
         badge_w = 94
-        title_x = left+18
+        title_x = left+26
         if len(title_lines) == 1:
             put(title_x, y+28, title_lines[0], section_font, "#F3F6FB", "lm")
         else:
