@@ -105,6 +105,8 @@ def parse_report(markdown: str):
                 "처리 내용:", "보상 쪽지:", "현재 레벨:", "현재 경험치:",
                 "이번 자동화 획득 경험치:", "오늘 로그인·마블 누적:",
                 "최근 3일 일평균:", "이니 정산:", "오늘 합계:",
+                "현재 레벨:", "현재 경험치:", "다음 레벨까지:",
+                "일평균 경험치:", "레벨업 예상:",
             ))
             details += [x for x in clean if "시간 초과" in x and x not in details]
         elif "백업" in title or "wow" in title.lower():
@@ -238,9 +240,10 @@ def render_png(sections, overall, date_label, output: Path):
         title_lines = lines_for(section.title, section_font, title_max)
         title_h = max(30, min(2, len(title_lines)) * 24)
         summary_lines = lines_for(section.summary, body_font, inner - 48)
+        detail_limit = 10 if ("인벤" in section.title or "출석" in section.title) else 7
         detail_lines = [
             lines_for(item, small_font, inner - 66)
-            for item in section.details[:7]
+            for item in section.details[:detail_limit]
         ]
         content_h = 16 + title_h + 13 + len(summary_lines) * 22 + 12
         content_h += sum(len(lines) * 21 + 8 for lines in detail_lines)
