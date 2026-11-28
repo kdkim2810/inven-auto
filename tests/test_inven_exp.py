@@ -12,6 +12,11 @@ class InvenExpTests(unittest.TestCase):
             parse_progress_text("Lv21", "EXP 3,314 (28%) / 3,601"),
             self.progress)
 
+    def test_parse_live_member_inventory_profile_format(self):
+        self.assertEqual(
+            parse_progress_text("Lv68", "EXP 105,036 (60%) / 107,001"),
+            {"level": 68, "current": 105036, "percent": 60, "total": 107001})
+
     def test_parse_rejects_incomplete_or_invalid_values(self):
         self.assertIsNone(parse_progress_text("Lv21", "EXP 3,314 / 3,601"))
         self.assertIsNone(parse_progress_text("Lv21", "EXP 4,000 (110%) / 3,601"))
