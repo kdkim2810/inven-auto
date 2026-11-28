@@ -278,10 +278,9 @@ class Bot:
         password = os.getenv("INVEN_PASSWORD", "")
         if not user or not password:
             raise StopRun("GitHub Secrets에 INVEN_ID와 INVEN_PASSWORD를 등록하세요.", "CONFIG_MISSING")
-        if not self.check_only:
-            # Snapshot before submitting credentials so login-awarded EXP is counted.
-            self.report["phase"] = "로그인 전 인벤 레벨·경험치 확인"
-            self.experience_before = self.read_member_progress()
+        # Snapshot before submitting credentials so login-awarded EXP is counted.
+        self.report["phase"] = "로그인 전 인벤 레벨·경험치 확인"
+        self.experience_before = self.read_member_progress()
         self.report["phase"] = "인벤 로그인 페이지 연결"
         self.goto(LOGIN)
         self.report["phase"] = "아이디와 비밀번호 입력"
