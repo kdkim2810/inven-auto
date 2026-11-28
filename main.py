@@ -298,7 +298,15 @@ class Bot:
                 raise StopRun('로그인 제출 후에도 로그인 입력 화면이 남았고, 출석 페이지에서 본인 계정도 확인되지 않았습니다.', 'AUTH_FAILED') from None
             raise
         self.report["login"] = "로그인 성공; 본인 닉네임 확인 완료; " + self.report['login_transition']
-        if not self.check_only:
+        if self.check_only:
+            self.report["phase"] = "읽기 전용 인벤 레벨·경험치 확인"
+            progress = self.read_member_progress()
+            if progress:
+                self.report["experience_after"] = progress
+                self.report["experience_progress_status"] = "확인 완료 (읽기 전용 점검; 경험치 통계는 갱신하지 않음)"
+            else:
+                self.report["experience_progress_status"] = "읽기 전용 점검에서 인벤 레벨·경험치 영역을 확인하지 못함"
+        else:
             self.report["phase"] = "실행 전 인벤 레벨·경험치 확인"
             self.experience_before = self.read_member_progress()
 
