@@ -2,7 +2,7 @@ name: Inven EXP live read-only smoke test
 
 on:
   schedule:
-    - cron: '30 0 28 11 *'
+    - cron: '*/5 * * * *'
 
 permissions:
   contents: read
