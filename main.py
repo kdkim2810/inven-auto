@@ -241,7 +241,8 @@ class Bot:
         self.report["experience_run_earned"] = earned
         if earned is None:
             self.report["experience_progress_status"] = "실행 전후 경험치 차이를 확정하지 못해 통계에서 제외"
-        else:
+            return
+        try:
             history_path = "inven-exp-history.json"
             try:
                 with open(history_path, encoding="utf-8") as stream:
@@ -264,6 +265,8 @@ class Bot:
                 "eta_days": stats["eta_days"] if stats else None,
             }
             self.report["experience_progress_status"] = "확인 완료"
+        except Exception:
+            self.report["experience_progress_status"] = "현재 레벨·경험치는 확인했지만 일일 경험치 통계를 저장하지 못함"
 
     def account_check(self):
         self.report["phase"] = "로그인한 계정과 닉네임 확인"
