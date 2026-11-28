@@ -2,10 +2,6 @@ name: Inven daily check-in
 run-name: "인벤 출석 · ${{ github.event_name }} · ${{ inputs.mode || 'full' }}"
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/inven.yml
   schedule:
     - cron: '7 * * * *'
   workflow_dispatch:
@@ -30,7 +26,7 @@ concurrency:
 
 jobs:
   run:
-    if: ${{ github.event_name != 'push' && inputs.mode != 'mail_test' }}
+    if: ${{ inputs.mode != 'mail_test' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -238,7 +234,7 @@ jobs:
           retention-days: 7
 
   mail-test:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode == 'mail_test') || github.event_name == 'push' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'mail_test' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
