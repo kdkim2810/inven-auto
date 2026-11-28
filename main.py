@@ -218,8 +218,12 @@ class Bot:
         return progress
 
     def capture_experience_after(self):
+        previous_phase = self.report.get("phase")
         self.report["phase"] = "인벤 레벨·경험치 재확인"
-        after = self.read_member_progress()
+        try:
+            after = self.read_member_progress()
+        finally:
+            self.report["phase"] = previous_phase
         if not after:
             self.report["experience_progress_status"] = "인벤 프로필의 레벨·경험치 영역을 확인하지 못함"
             return
