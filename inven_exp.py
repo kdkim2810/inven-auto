@@ -83,8 +83,8 @@ def forecast(history, today, remaining, window=7, minimum_days=3):
 def parse_progress_text(level_alt, exp_text):
     """Parse the Inven inventory card text: Lv21 and EXP 3,314 (28%) / 3,601."""
     import re
-    level_match = re.search(r"Lv\\s*(\\d+)", level_alt or "", re.I)
-    exp_match = re.search(r"([\\d,]+)\\s*\\(([\\d,]+)%\\)\\s*/\\s*([\\d,]+)", exp_text or "")
+    level_match = re.search(r"Lv\s*(\d+)", level_alt or "", re.I)
+    exp_match = re.search(r"([\d,]+)\s*\(([\d,]+)%\)\s*/\s*([\d,]+)", exp_text or "")
     if not level_match or not exp_match:
         return None
     return validate_progress({
