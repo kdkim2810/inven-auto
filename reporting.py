@@ -116,6 +116,8 @@ def render(report):
             lines.append(f"- **최근 {detail['average_days']}일 일평균:** {detail['average_daily']:,.1f} EXP · 다음 레벨 예상 {detail['eta_days']}일" if detail.get('eta_days') is not None else f"- **최근 {detail['average_days']}일 일평균:** {detail['average_daily']:,.1f} EXP · 예상 일수 계산 대기")
         elif detail.get('average_days'):
             lines.append(f"- **레벨업 예상:** 경험치 통계 수집 중 ({detail['average_days']}일 기록; 3일 이상부터 계산)")
+        elif report.get('experience_progress_status'):
+            lines.append('- ' + report['experience_progress_status'])
     elif report.get('experience_progress_status'):
         lines += ['', '#### 인벤 레벨·경험치', '',
                   '- ' + report['experience_progress_status']]
