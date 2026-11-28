@@ -58,6 +58,7 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Restore Inven EXP history
         if: ${{ steps.daily.outputs.run == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') }}
+        continue-on-error: true
         uses: actions/cache/restore@v4
         with:
           path: inven-exp-history.json
@@ -117,6 +118,7 @@ jobs:
           key: happy-session-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Save Inven EXP history
         if: ${{ always() && steps.daily.outputs.run == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') && hashFiles('inven-exp-history.json') != '' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: inven-exp-history.json
