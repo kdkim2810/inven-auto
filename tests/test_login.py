@@ -39,7 +39,7 @@ class LoginTests(unittest.TestCase):
                 bot.wait = wait
                 bot.login()
                 self.assertEqual(page.submissions, 1)
-                self.assertEqual(visits, [LOGIN, BASE + '/attendance/', 'https://www.inven.co.kr/attendance/'])
+                self.assertEqual(visits, [LOGIN, BASE + '/attendance/', BASE + '/attendance/'])
                 self.assertEqual(verified, [True, True])
                 self.assertIn('로그인 성공', bot.report['login'])
 
