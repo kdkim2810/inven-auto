@@ -184,15 +184,16 @@ class Bot:
             section = page.locator(".inventory-section").first
             if section.count():
                 char_nick = section.get_attribute("data-charnick")
-                if char_nick and char_nick.strip() == self.nickname:
-                    level_img = section.locator('.right_info .nickname img[alt^="Lv"]').first
-                    if level_img.count() == 0:
-                        level_img = section.locator('img[alt^="Lv"]').first
-                    exp_node = section.locator(".tooltip-exp .tooltip_wrap").first
-                    if level_img.count() and exp_node.count():
-                        return parse_progress_text(
-                            level_img.get_attribute("alt") or "",
-                            exp_node.text_content() or "")
+                if not char_nick or char_nick.strip() != self.nickname:
+                    return None
+                level_img = section.locator('.right_info .nickname img[alt^="Lv"]').first
+                if level_img.count() == 0:
+                    level_img = section.locator('img[alt^="Lv"]').first
+                exp_node = section.locator(".tooltip-exp .tooltip_wrap").first
+                if level_img.count() and exp_node.count():
+                    return parse_progress_text(
+                        level_img.get_attribute("alt") or "",
+                        exp_node.text_content() or "")
             body = page.locator("body").inner_text()
             level_match = re.search(r"Lv\s*(\d+)", body, re.I)
             exp_match = re.search(
