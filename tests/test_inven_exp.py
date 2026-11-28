@@ -1,6 +1,6 @@
 import unittest
 
-from inven_exp import earned_between, forecast, parse_progress_text, record_day
+from inven_exp import earned_between, forecast, parse_progress_text, record_day, should_skip_partial_first_day
 
 
 class InvenExpTests(unittest.TestCase):
@@ -62,6 +62,12 @@ class InvenExpTests(unittest.TestCase):
         history = {"days": []}
         record_day(history, "2026-11-28", None)
         self.assertEqual(history["days"], [])
+
+
+    def test_partial_first_day_is_excluded_but_full_morning_start_is_kept(self):
+        self.assertFalse(should_skip_partial_first_day({"days": []}, 8))
+        self.assertTrue(should_skip_partial_first_day({"days": []}, 20))
+        self.assertFalse(should_skip_partial_first_day({"days": [{"date": "2026-11-27", "xp": 20}]}, 20))
 
 
 if __name__ == "__main__":
