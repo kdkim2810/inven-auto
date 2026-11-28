@@ -148,7 +148,7 @@ def parse_report(markdown: str):
             status = "warning" if any(x in text for x in ("확인 필요", "실패", "오류")) else "success"
             summary = clean[0] if clean else "결과 확인"
             details = clean[1:7]
-        detail_limit = 12 if ("인벤" in title or "출석" in title) else (10 if ("poe" in title.lower() or "필터" in title) else 7)
+        detail_limit = 14 if ("인벤" in title or "출석" in title) else (10 if ("poe" in title.lower() or "필터" in title) else 7)
         sections.append(Section(title, status, summary, details[:detail_limit]))
 
     if not sections:
@@ -240,7 +240,7 @@ def render_png(sections, overall, date_label, output: Path):
         title_lines = lines_for(section.title, section_font, title_max)
         title_h = max(30, min(2, len(title_lines)) * 24)
         summary_lines = lines_for(section.summary, body_font, inner - 48)
-        detail_limit = 10 if ("인벤" in section.title or "출석" in section.title) else 7
+        detail_limit = 14 if ("인벤" in section.title or "출석" in section.title) else 7
         detail_lines = [
             lines_for(item, small_font, inner - 66)
             for item in section.details[:detail_limit]
