@@ -4,6 +4,9 @@ run-name: "인벤 출석 · ${{ github.event_name }} · ${{ inputs.mode || 'full
 on:
   schedule:
     - cron: '7 * * * *'
+  push:
+    paths:
+      - '.github/workflows/inven.yml'
   workflow_dispatch:
     inputs:
       mode:
@@ -26,7 +29,7 @@ concurrency:
 
 jobs:
   run:
-    if: ${{ inputs.mode != 'mail_test' }}
+    if: ${{ github.event_name != 'push' && inputs.mode != 'mail_test' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -234,7 +237,7 @@ jobs:
           retention-days: 7
 
   mail-test:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'mail_test' }}
+    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'mail_test') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -250,69 +253,84 @@ jobs:
           python -m pip install "Pillow>=10.0.0" "requests>=2.31.0"
           sudo apt-get update
           sudo apt-get install -y fonts-nanum fonts-noto-cjk
-      - name: Create clearly marked sample report
+      - name: Create actual report from 2026-11-28 run
         run: |
           cat > mail-test-report.md <<'EOF'
-          # [테스트] 일일 자동화 메일 전체 구성 미리보기
+          ### 성공 | 인벤 출석·마블
 
-          ### [테스트] 인벤 출석·마블
-          - 결과: 전체 메일 구성 및 렌더링 확인용 예시
-          - 로그인: 테스트 데이터 (실제 로그인하지 않음)
-          - 출석: 출석 완료 (예시)
-          - 마블: 무료 주사위 3회 처리 (예시)
-          - 보상 쪽지: 확인 완료 · 새로 읽음 1통 (예시)
-          - 주사위: 무료 3회 / 추가 2회 (예시)
+          **결과: 이번 실행을 정상적으로 마쳤습니다.**
 
-          #### 인벤 레벨·경험치
-          - 현재 레벨: Lv68
-          - 현재 경험치: 105,036 / 107,001 (60%) · 다음 레벨까지 1,965 EXP
-          - 이번 자동화 획득 경험치: 120 EXP (예시)
-          - 오늘 로그인·마블 누적: 240 EXP (예시)
-          - 최근 3일 일평균: 200.0 EXP · 다음 레벨 예상 10일 (예시)
+          **실행 시각:** 2026-11-28 08:01:08 (한국)
 
           #### 처리 결과
-          - 로그인: 완료 (예시)
-          - 출석: 완료 (예시)
-          - 마블: 완료 (예시)
-          - 보상 쪽지: 확인 완료 (예시)
+
+          - **로그인:** 로그인 성공; 본인 닉네임 확인 완료; 로그인 화면 전환 시간 초과
+          - **출석:** 출석 완료
+          - **마블:** 완료
+          - **보상 쪽지:** 오늘 출석 보상 쪽지 1통 읽음 확인 완료 · 새로 읽음 1통
+          - **주사위:** 무료 6회 / 추가 2회
 
           #### 이번 실행 보상
-          - 출석: 경험치 보상 (예시)
-          - 마블 순보상: 경험치 120 · 베니 7 · 이니 +300 (예시)
-          - 이니 정산: 획득 500 − 구매비 200 = 순이니 +300 (예시)
+
+          - **출석:** 10 베니 (마블과 별도)
+          - **마블 순보상:** 경험치 20 · 베니 7 · **이니 +300**
+          - **이니 정산:** 획득 500 − 구매비 200 = **순이니 +300**
 
           #### 오늘 마블 누적
-          - 오늘 합계: 경험치 240 · 베니 14 · 순이니 +600 (예시)
 
-          ### [테스트] 해피대낙
+          - 오늘 합계: 경험치 20 · 베니 7 · 순이니 +300
+          - 오늘 누적 이니 계산: 획득 500 − 구매비 200 = **순이니 +300**
+
+          #### 해피대낙 후기
+
           | 항목 | 결과 |
           | --- | --- |
-          | 결과 | 성공 (예시) |
-          | 후기 등록 | 등록 완료 (예시) |
-          | 포인트 | 적립 확인 (예시) |
-          | 작성 문구 | 테스트용 문구 |
-          | 확인 단계 | 실제 사이트 접속 없이 렌더링 확인 |
+          | 결과 | 성공 |
+          | 로그인 | 성공 |
+          | 세션 갱신 | 완료 |
+          | 리뷰 등록 | 등록 성공 |
+          | 작성 문구 | 역시 대낙 GOAT |
+          | 작성 전 포인트 | 200P |
+          | 작성 후 포인트 | 250P |
+          | 포인트 변동 | +50P |
+          | 적립 확인 | 50P 증가 확인 |
+          | 현재 보유 포인트 | 250P |
+          | 확인 단계 | 작성 후 포인트 재조회 |
+          | 처리 내용 | 후기 등록과 50P 증가를 모두 확인했습니다. |
+          | 재시도 | 없음 |
 
-          ### [테스트] WoW 백업
-          - PC 백업: 정상 완료 (예시 데이터)
-          - 처리: 미러링 완료 (예시)
-          - 검사: 파일명·용량·수정 시각 대조 (예시)
-          - Drive 파일 대조: 일치 (예시)
+          #### 예약 실행
 
-          ### [테스트] PoE 필터
-          - 상태: 일시 중지 (시즌 오프 테스트 예시)
-          - 원본 버전: 테스트 버전
-          - 업데이트 확인 시각: 테스트 시각
-          - PC 적용: 시즌 오프에 따른 자동 업데이트 일시 중지
-          - 다음 확인: 다음 시즌 시작 후 업데이트 재개 여부 확인
+          - 이번 회차 시도: 1회
+          - 처리 완료. 다음 정규 실행은 오전 8시입니다.
 
-          **주의:** 위의 모든 수치와 상태는 메일 디자인 검증용 예시입니다. 실제 로그인, 출석, 마블 보상, 후기 등록, 백업, 필터 변경은 실행하지 않았습니다.
+          ---
+
+          ### 와우 백업 점검
+
+          ✅ **PC 백업 성공** · 2026-11-28 02:00:01 (한국)
+
+          - **처리:** 1,204 (0 바이트) · **소요:** 00:00:01
+          - **검사:** 86,540개 항목 발견
+          - **백업 로그:** Google Drive에서 확인
+
+          **Drive 동기화:** 변경된 파일 없음 · 로그와 목록 확인 완료
+
+          ---
+
+          ### POE1 필터 자동 갱신
+
+          **상태: 시즌 오프 · 자동 업데이트 일시 중지**
+
+          PoE1 시즌 종료에 따라 필터 원본 확인·다운로드·클라우드 전달을 건너뛰었습니다. 기존 PC 필터와 Google Drive 전달 파일은 변경하지 않았습니다.
+
+          **재개 방법:** GitHub 저장소 변수 `POE_FILTER_UPDATES_ENABLED`를 `true`로 변경하면 다음 일일 실행부터 자동 갱신이 재개됩니다.
           EOF
       - name: Render test email image and HTML
         env:
           REPORT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          python3 mail_report.py --input mail-test-report.md --output-dir mail-preview --date-label "테스트 발송 · 실제 자동화 미실행"
+          python3 mail_report.py --input mail-test-report.md --output-dir mail-preview --date-label "2026-11-28 실제 자동화 실행 데이터"
           test -s mail-preview/daily-report.png
           test -s mail-preview/daily-report.html
       - name: Send exactly one test email through Gmail relay
@@ -321,4 +339,4 @@ jobs:
           GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
           GMAIL_TO: ${{ secrets.GMAIL_TO }}
         run: |
-          python3 gmail_relay_send.py --text mail-preview/daily-report.txt --html mail-preview/daily-report.html --image mail-preview/daily-report.png --subject "[테스트] 일일 자동화 메일 전체 구성 확인"
+          python3 gmail_relay_send.py --text mail-preview/daily-report.txt --html mail-preview/daily-report.html --image mail-preview/daily-report.png --subject "인벤 · WoW · PoE 일일 자동화 보고 (기존 색상 복구)"
