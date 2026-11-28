@@ -10,7 +10,7 @@ import re
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit, urlencode
 
 from core import Budget, StopRun, delta_logs, parse_counts, parse_log_rows, purchase_price
 from inven_exp import earned_between, forecast as exp_forecast, parse_progress_text, record_day
@@ -212,7 +212,8 @@ class Bot:
             try:
                 profile_page.set_default_timeout(12000)
                 response = profile_page.goto(
-                    "https://www.inven.co.kr/member/skill/",
+                    "https://www.inven.co.kr/member/inventory/view_inventory.php?"
+                    + urlencode({"nick": self.nickname}),
                     wait_until="domcontentloaded", timeout=15000)
                 if response is not None and response.status >= 400:
                     return None
