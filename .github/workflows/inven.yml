@@ -338,6 +338,7 @@ jobs:
 
           **재개 방법:** GitHub 저장소 변수 `POE_FILTER_UPDATES_ENABLED`를 `true`로 변경하면 다음 일일 실행부터 자동 갱신이 재개됩니다.
           EOF
+      # Full original report and EXP details are rendered by mail_report.py.
       - name: Render test email image and HTML
         env:
           REPORT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
