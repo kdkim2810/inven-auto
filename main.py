@@ -179,16 +179,9 @@ class Bot:
             raise StopRun(f'페이지 연결 실패: {reason}. 페이지 조회 {attempt}회 후 중단했습니다. 보상 버튼과 구매는 재시도하지 않았습니다.', 'NETWORK') from None
 
     def read_member_progress(self):
-        """Read the signed-in account's Inven inventory card; never infer missing EXP."""
-        progress = None
-        saved_dialog_stop = self.dialog_stop
-        saved_dialog_code = self.dialog_code
-        try:
-            if saved_dialog_stop:
-                return None
-            if self.page.locator(".inventory-section .tooltip-exp").count() == 0:
-                self.goto("https://www.inven.co.kr/member/skill/")
-            section = self.page.locator(".inventory-section").first
+        """Read the signed-in account's Inven inventory card in an isolated tab."""
+        def read_from(page):
+            section = page.locator(".inventory-section").first
             if section.count():
                 char_nick = section.get_attribute("data-charnick")
                 if char_nick and char_nick.strip() == self.nickname:
@@ -197,34 +190,36 @@ class Bot:
                         level_img = section.locator('img[alt^="Lv"]').first
                     exp_node = section.locator(".tooltip-exp .tooltip_wrap").first
                     if level_img.count() and exp_node.count():
-                        progress = parse_progress_text(
+                        return parse_progress_text(
                             level_img.get_attribute("alt") or "",
                             exp_node.text_content() or "")
-            if progress is None:
-                body = self.page.locator("body").inner_text()
-                level_match = re.search(r"Lv\s*(\d+)", body, re.I)
-                exp_match = re.search(
-                    r"EXP\s*([\d,]+)\s*\(([\d,]+)%\)\s*/\s*([\d,]+)",
-                    body, re.I)
-                if level_match and exp_match and self.nickname in body:
-                    progress = parse_progress_text(
-                        "Lv" + level_match.group(1), exp_match.group(0))
+            body = page.locator("body").inner_text()
+            level_match = re.search(r"Lv\s*(\d+)", body, re.I)
+            exp_match = re.search(
+                r"EXP\s*([\d,]+)\s*\(([\d,]+)%\)\s*/\s*([\d,]+)",
+                body, re.I)
+            if level_match and exp_match and self.nickname in body:
+                return parse_progress_text(
+                    "Lv" + level_match.group(1), exp_match.group(0))
+            return None
+
+        try:
+            progress = read_from(self.page)
+            if progress:
+                return progress
+            profile_page = self.page.context.new_page()
+            try:
+                profile_page.set_default_timeout(12000)
+                response = profile_page.goto(
+                    "https://www.inven.co.kr/member/skill/",
+                    wait_until="domcontentloaded", timeout=15000)
+                if response is not None and response.status >= 400:
+                    return None
+                return read_from(profile_page)
+            finally:
+                profile_page.close()
         except Exception:
-            progress = None
-        finally:
-            # This optional profile read must never poison the attendance workflow.
-            self.dialog_stop = saved_dialog_stop
-            self.dialog_code = saved_dialog_code
-            if not saved_dialog_stop and BASE + "/attendance/" not in self.page.url:
-                try:
-                    self.goto(BASE + "/attendance/")
-                    self.account_check()
-                except Exception:
-                    progress = None
-                finally:
-                    self.dialog_stop = saved_dialog_stop
-                    self.dialog_code = saved_dialog_code
-        return progress
+            return None
 
     def capture_experience_after(self):
         previous_phase = self.report.get("phase")
