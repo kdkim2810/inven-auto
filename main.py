@@ -187,7 +187,7 @@ class Bot:
             section = self.page.locator(".inventory-section").first
             if section.count():
                 char_nick = section.get_attribute("data-charnick")
-                if char_nick and char_nick.strip() != self.nickname:
+                if not char_nick or char_nick.strip() != self.nickname:
                     return None
                 level_img = section.locator('.right_info .nickname img[alt^="Lv"]').first
                 if level_img.count() == 0:
