@@ -246,7 +246,16 @@ class Bot:
                     history = json.load(stream)
             except (OSError, ValueError):
                 history = {"days": []}
-            today = datetime.now(ZoneInfo("Asia/Seoul")).strftime("%Y-%m-%d")
+            now = datetime.now(ZoneInfo("Asia/Seoul"))
+            today = now.strftime("%Y-%m-%d")
+            if should_skip_partial_first_day(history, now.hour):
+                self.report["experience_progress"] = {
+                    **after, "earned_run": earned, "earned_today": None,
+                    "average_days": 0, "average_daily": None, "eta_days": None,
+                }
+                self.report["experience_progress_status"] = (
+                    "첫 수집일은 오전 보상 기록이 빠질 수 있어 일평균 통계에서 제외; 다음 날부터 누적")
+                return
             history = record_day(history, today, earned)
             with open(history_path, "w", encoding="utf-8") as stream:
                 json.dump(history, stream, ensure_ascii=False, indent=2)
