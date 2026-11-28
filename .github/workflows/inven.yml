@@ -4,6 +4,9 @@ run-name: "인벤 출석 · ${{ github.event_name }} · ${{ inputs.mode || 'full
 on:
   schedule:
     - cron: '7 * * * *'
+  push:
+    paths:
+      - '.github/workflows/inven.yml'
   workflow_dispatch:
     inputs:
       mode:
@@ -234,7 +237,7 @@ jobs:
           retention-days: 7
 
   mail-test:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'mail_test' }}
+    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'mail_test') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -250,7 +253,7 @@ jobs:
           python -m pip install "Pillow>=10.0.0" "requests>=2.31.0"
           sudo apt-get update
           sudo apt-get install -y fonts-nanum fonts-noto-cjk
-      - name: Create actual report from 2026-11-28 run
+      - name: Build report from archived original 2026-11-28 report
         run: |
           cat > mail-test-report.md <<'EOF'
           ### 성공 | 인벤 출석·마블
@@ -267,7 +270,16 @@ jobs:
           - **보상 쪽지:** 오늘 출석 보상 쪽지 1통 읽음 확인 완료 · 새로 읽음 1통
           - **주사위:** 무료 6회 / 추가 2회
 
+          #### 실제 레벨·경험치 스냅샷
+
+          - **현재 레벨:** Lv.68
+          - **현재 경험치:** 105,036 / 107,001 EXP (60%)
+          - **다음 레벨까지:** 1,965 EXP
+          - **일평균 경험치 / 레벨업 예상:** 관측 데이터 축적 중 (확정값 없음)
+
           #### 이번 실행 보상
+
+          이번 실행에서 새로 확인된 보상만 표시합니다. 이전 실행분은 오늘 마블 누적에 포함됩니다.
 
           - **출석:** 10 베니 (마블과 별도)
           - **마블 순보상:** 경험치 20 · 베니 7 · **이니 +300**
@@ -275,14 +287,17 @@ jobs:
 
           #### 오늘 마블 누적
 
+          이전 실행을 포함한 오늘의 합계입니다.
           - 오늘 합계: 경험치 20 · 베니 7 · 순이니 +300
           - 오늘 누적 이니 계산: 획득 500 − 구매비 200 = **순이니 +300**
+
+          [실행 상세 화면](https://github.com/kdkim2810/inven-auto/actions/runs/46079977940)
 
           #### 해피대낙 후기
 
           | 항목 | 결과 |
-          | --- | --- |
-          | 결과 | 성공 |
+          |---|---|
+          | 결과 | ✅ 성공 |
           | 로그인 | 성공 |
           | 세션 갱신 | 완료 |
           | 리뷰 등록 | 등록 성공 |
@@ -327,7 +342,7 @@ jobs:
         env:
           REPORT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          python3 mail_report.py --input mail-test-report.md --output-dir mail-preview --date-label "2026-11-28 실제 자동화 실행 데이터"
+          python3 mail_report.py --input mail-test-report.md --output-dir mail-preview --date-label "2026-11-28 원본 실행 보고서 + 실측 경험치"
           test -s mail-preview/daily-report.png
           test -s mail-preview/daily-report.html
       - name: Send exactly one test email through Gmail relay
@@ -336,4 +351,4 @@ jobs:
           GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
           GMAIL_TO: ${{ secrets.GMAIL_TO }}
         run: |
-          python3 gmail_relay_send.py --text mail-preview/daily-report.txt --html mail-preview/daily-report.html --image mail-preview/daily-report.png --subject "인벤 · WoW · PoE 일일 자동화 보고 (기존 색상 복구)"
+          python3 gmail_relay_send.py --text mail-preview/daily-report.txt --html mail-preview/daily-report.html --image mail-preview/daily-report.png --subject "인벤 · WoW · PoE 전체 일일 보고 (원본 데이터 복구)"
