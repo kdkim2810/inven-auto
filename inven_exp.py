@@ -93,3 +93,8 @@ def parse_progress_text(level_alt, exp_text):
         "percent": int(exp_match.group(2).replace(",", "")),
         "total": int(exp_match.group(3).replace(",", "")),
     })
+
+
+def should_skip_partial_first_day(history, hour):
+    """Do not count a first snapshot taken after the day's morning run as a full day."""
+    return not (history or {}).get("days") and int(hour) >= 12
