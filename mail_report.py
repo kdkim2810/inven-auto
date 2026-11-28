@@ -68,13 +68,14 @@ def plain(value: str) -> str:
 def split_sections(markdown: str):
     result, title, lines = [], "", []
     for line in markdown.splitlines():
-        # Only level-3 headings define top-level report sections.
-        # Level-4 headings (e.g. Inven EXP / reward subsections) stay inside
-        # their parent automation card instead of becoming duplicate tiles.
-        if line.startswith("### "):
+        # Level-3 headings start automation cards. Most level-4 headings are
+        # subsections, but the Happy review is an independent automation and
+        # must be promoted to its own card rather than duplicated as Inven.
+        if line.startswith("### ") or (line.startswith("#### ") and "해피대낙" in line):
             if title:
                 result.append((title, lines))
-            title, lines = line[4:].strip(), []
+            title = line[4:].strip() if line.startswith("#### ") else line[4:].strip()
+            lines = []
         elif title and not line.startswith("<!--"):
             lines.append(line)
     if title:
