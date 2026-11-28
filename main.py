@@ -209,9 +209,9 @@ class Bot:
         except Exception:
             progress = None
         finally:
-            if "inven.co.kr/attendance/" not in self.page.url:
+            if BASE + "/attendance/" not in self.page.url:
                 try:
-                    self.goto("https://www.inven.co.kr/attendance/")
+                    self.goto(BASE + "/attendance/")
                     self.account_check()
                 except Exception:
                     progress = None
