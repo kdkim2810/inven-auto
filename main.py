@@ -181,22 +181,25 @@ class Bot:
     def read_member_progress(self):
         """Read the signed-in account's Inven inventory card; never infer missing EXP."""
         progress = None
+        saved_dialog_stop = self.dialog_stop
+        saved_dialog_code = self.dialog_code
         try:
+            if saved_dialog_stop:
+                return None
             if self.page.locator(".inventory-section .tooltip-exp").count() == 0:
                 self.goto("https://www.inven.co.kr/member/skill/")
             section = self.page.locator(".inventory-section").first
             if section.count():
                 char_nick = section.get_attribute("data-charnick")
-                if not char_nick or char_nick.strip() != self.nickname:
-                    return None
-                level_img = section.locator('.right_info .nickname img[alt^="Lv"]').first
-                if level_img.count() == 0:
-                    level_img = section.locator('img[alt^="Lv"]').first
-                exp_node = section.locator(".tooltip-exp .tooltip_wrap").first
-                if level_img.count() and exp_node.count():
-                    progress = parse_progress_text(
-                        level_img.get_attribute("alt") or "",
-                        exp_node.text_content() or "")
+                if char_nick and char_nick.strip() == self.nickname:
+                    level_img = section.locator('.right_info .nickname img[alt^="Lv"]').first
+                    if level_img.count() == 0:
+                        level_img = section.locator('img[alt^="Lv"]').first
+                    exp_node = section.locator(".tooltip-exp .tooltip_wrap").first
+                    if level_img.count() and exp_node.count():
+                        progress = parse_progress_text(
+                            level_img.get_attribute("alt") or "",
+                            exp_node.text_content() or "")
             if progress is None:
                 body = self.page.locator("body").inner_text()
                 level_match = re.search(r"Lv\s*(\d+)", body, re.I)
@@ -209,12 +212,18 @@ class Bot:
         except Exception:
             progress = None
         finally:
-            if BASE + "/attendance/" not in self.page.url:
+            # This optional profile read must never poison the attendance workflow.
+            self.dialog_stop = saved_dialog_stop
+            self.dialog_code = saved_dialog_code
+            if not saved_dialog_stop and BASE + "/attendance/" not in self.page.url:
                 try:
                     self.goto(BASE + "/attendance/")
                     self.account_check()
                 except Exception:
                     progress = None
+                finally:
+                    self.dialog_stop = saved_dialog_stop
+                    self.dialog_code = saved_dialog_code
         return progress
 
     def capture_experience_after(self):
