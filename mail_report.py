@@ -68,10 +68,13 @@ def plain(value: str) -> str:
 def split_sections(markdown: str):
     result, title, lines = [], "", []
     for line in markdown.splitlines():
-        if line.startswith("### ") or line.startswith("#### "):
+        # Only level-3 headings define top-level report sections.
+        # Level-4 headings (e.g. Inven EXP / reward subsections) stay inside
+        # their parent automation card instead of becoming duplicate tiles.
+        if line.startswith("### "):
             if title:
                 result.append((title, lines))
-            title, lines = line[5 if line.startswith("#### ") else 4:].strip(), []
+            title, lines = line[4:].strip(), []
         elif title and not line.startswith("<!--"):
             lines.append(line)
     if title:
@@ -96,7 +99,12 @@ def parse_report(markdown: str):
         if "인벤" in title or "출석" in title:
             status = "failure" if any(x in title for x in ("실패", "중단")) else "success"
             summary = "출석·마블 및 보상 내역"
-            details = values(lines, ("로그인:", "출석:", "마블:", "주사위:", "순보상:", "포인트 변동:", "처리 내용:"))
+            details = values(lines, (
+                "로그인:", "출석:", "마블:", "주사위:", "순보상:", "포인트 변동:",
+                "처리 내용:", "보상 쪽지:", "현재 레벨:", "현재 경험치:",
+                "이번 자동화 획득 경험치:", "오늘 로그인·마블 누적:",
+                "최근 3일 일평균:", "이니 정산:", "오늘 합계:",
+            ))
             details += [x for x in clean if "시간 초과" in x and x not in details]
         elif "백업" in title or "wow" in title.lower():
             status = "warning" if any(x in text for x in ("확인 필요", "불일치", "확인 불가", "로그 없음")) else "success"
@@ -137,7 +145,8 @@ def parse_report(markdown: str):
             status = "warning" if any(x in text for x in ("확인 필요", "실패", "오류")) else "success"
             summary = clean[0] if clean else "결과 확인"
             details = clean[1:7]
-        sections.append(Section(title, status, summary, details[:10] if ("poe" in title.lower() or "필터" in title) else details[:7]))
+        detail_limit = 12 if ("인벤" in title or "출석" in title) else (10 if ("poe" in title.lower() or "필터" in title) else 7)
+        sections.append(Section(title, status, summary, details[:detail_limit]))
 
     if not sections:
         sections = [Section("자동화 결과", "warning", "보고서 내용을 찾지 못했습니다.", ["원본 보고서를 확인하세요."])]
@@ -206,7 +215,7 @@ def render_png(sections, overall, date_label, output: Path):
         if "해피대낙" in section.title:
             return "해피대낙"
         if "인벤" in section.title or "출석" in section.title:
-            return "인벤 자동화"
+            return "인벤 출석·마블"
         if "백업" in section.title or "wow" in title:
             return "WoW 백업"
         if "poe" in title or "필터" in section.title:
