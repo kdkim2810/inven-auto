@@ -606,7 +606,7 @@ def main():
                 bot.login()
                 bot.attend()
                 bot.complete_daily_tasks()
-                if not args.check_only and bot.experience_before:
+                if not args.check_only:
                     bot.capture_experience_after()
                 bot.guard()
                 report['status'] = 'check_passed' if args.check_only else 'completed'
@@ -615,8 +615,7 @@ def main():
                 record_error(report, exc)
             finally:
                 if bot:
-                    if (not args.check_only and bot.experience_before
-                            and 'experience_after' not in report):
+                    if not args.check_only and 'experience_after' not in report:
                         try:
                             bot.capture_experience_after()
                         except Exception:
