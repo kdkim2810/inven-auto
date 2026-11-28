@@ -179,7 +179,7 @@ class Bot:
             raise StopRun(f'페이지 연결 실패: {reason}. 페이지 조회 {attempt}회 후 중단했습니다. 보상 버튼과 구매는 재시도하지 않았습니다.', 'NETWORK') from None
 
     def read_member_progress(self):
-        """Read the member inventory EXP card in an isolated tab; never interrupt attendance."""
+        """Read the public member EXP card in an isolated tab before or after login."""
         def read_from(page):
             section = page.locator(".inventory-section").first
             if section.count():
