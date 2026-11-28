@@ -224,7 +224,7 @@ def render_png(sections, overall, date_label, output: Path):
     card_layouts = []
     for section in sections:
         badge_w = 94
-        title_max = inner - 40 - badge_w - 32 - 18
+        title_max = inner - 40 - badge_w - 18 - 18
         title_lines = lines_for(section.title, section_font, title_max)
         title_h = max(30, min(2, len(title_lines)) * 24)
         summary_lines = lines_for(section.summary, body_font, inner - 48)
@@ -290,7 +290,7 @@ def render_png(sections, overall, date_label, output: Path):
         # title (one or two lines), and status badge share the same visual center.
         put(left, y+28, f"{index:02d}", font(12, True), "#91A0B5", "lm")
         badge_w = 94
-        title_x = left+32
+        title_x = left+18
         if len(title_lines) == 1:
             put(title_x, y+28, title_lines[0], section_font, "#F3F6FB", "lm")
         else:
