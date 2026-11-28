@@ -1,6 +1,10 @@
 name: Inven EXP live read-only smoke test
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - main.py
   schedule:
     - cron: '*/5 * * * *'
 
