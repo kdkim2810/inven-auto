@@ -404,3 +404,5 @@ if __name__ == "__main__":
 # Dashboard layout: prioritize level and EXP metrics in the Inven card.
 
 # Trigger corrected level/EXP card render.
+
+# Send only after the EXP panel has passed image inspection.
