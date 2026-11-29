@@ -7,6 +7,7 @@ on:
   push:
     paths:
       - '.github/workflows/inven.yml'
+      - 'mail_report.py'
   workflow_dispatch:
     inputs:
       mode:
