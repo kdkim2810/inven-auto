@@ -4,6 +4,10 @@ run-name: "인벤 출석 · ${{ github.event_name }} · ${{ inputs.mode || 'full
 on:
   schedule:
     - cron: '7 * * * *'
+  push:
+    paths:
+      - '.github/workflows/inven.yml'
+      - 'mail_report.py'
   workflow_dispatch:
     inputs:
       mode:
@@ -234,7 +238,7 @@ jobs:
           retention-days: 7
 
   mail-test:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'mail_test' }}
+    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'mail_test') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -343,10 +347,23 @@ jobs:
           python3 mail_report.py --input mail-test-report.md --output-dir mail-preview --date-label "2026-11-28 원본 실행 보고서 + 실측 경험치"
           test -s mail-preview/daily-report.png
           test -s mail-preview/daily-report.html
-      - name: Send exactly one test email through Gmail relay
-        env:
-          GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
-          GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
-          GMAIL_TO: ${{ secrets.GMAIL_TO }}
+      - name: Verify parsed Inven EXP values
         run: |
-          python3 gmail_relay_send.py --text mail-preview/daily-report.txt --html mail-preview/daily-report.html --image mail-preview/daily-report.png --subject "인벤 경험치·통계 상단 배치 수정본"
+          python3 - <<'PY'
+          from pathlib import Path
+          from mail_report import parse_report
+          sections, _ = parse_report(Path("mail-test-report.md").read_text(encoding="utf-8"))
+          inven = next(s for s in sections if "인벤" in s.title)
+          print("INVEN DETAILS:")
+          print("\\n".join(inven.details))
+          required = ["현재 레벨: Lv.68", "현재 경험치: 105,036 / 107,001 EXP (60%)", "다음 레벨까지: 1,965 EXP"]
+          missing = [item for item in required if not any(item in line for line in inven.details)]
+          if missing:
+              raise SystemExit(f"Missing EXP details: {missing}")
+          PY
+      - name: Upload rendered preview (no email sent)
+        uses: actions/upload-artifact@v4
+        with:
+          name: exp-render-preview
+          path: mail-preview/daily-report.png
+          retention-days: 2
