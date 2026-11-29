@@ -6,7 +6,6 @@ on:
     - cron: '7 * * * *'
   push:
     paths:
-      - '.github/workflows/inven.yml'
       - 'mail_report.py'
   workflow_dispatch:
     inputs:
@@ -361,9 +360,16 @@ jobs:
           if missing:
               raise SystemExit(f"Missing EXP details: {missing}")
           PY
-      - name: Upload rendered preview (no email sent)
+      - name: Upload verified report image
         uses: actions/upload-artifact@v4
         with:
-          name: exp-render-preview
+          name: verified-exp-report
           path: mail-preview/daily-report.png
           retention-days: 2
+      - name: Send verified report once
+        env:
+          GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
+          GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
+          GMAIL_TO: ${{ secrets.GMAIL_TO }}
+        run: |
+          python3 gmail_relay_send.py --text mail-preview/daily-report.txt --html mail-preview/daily-report.html --image mail-preview/daily-report.png --subject "인벤 · WoW · PoE 전체 자동화 보고 (경험치 표시 확인본)"
