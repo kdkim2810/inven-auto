@@ -402,3 +402,5 @@ if __name__ == "__main__":
     main()
 
 # Dashboard layout: prioritize level and EXP metrics in the Inven card.
+
+# Trigger corrected level/EXP card render.
