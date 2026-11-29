@@ -100,14 +100,19 @@ def parse_report(markdown: str):
         if "인벤" in title or "출석" in title:
             status = "failure" if any(x in title for x in ("실패", "중단")) else "success"
             summary = "출석·마블 및 보상 내역"
-            details = values(lines, (
-                "로그인:", "출석:", "마블:", "주사위:", "순보상:", "포인트 변동:",
-                "처리 내용:", "보상 쪽지:", "현재 레벨:", "현재 경험치:",
-                "이번 자동화 획득 경험치:", "오늘 로그인·마블 누적:",
-                "최근 3일 일평균:", "이니 정산:", "오늘 합계:",
+            # Put EXP and level statistics first so they are visible near the
+            # top of the Inven card, rather than buried after attendance details.
+            exp_details = values(lines, (
                 "현재 레벨:", "현재 경험치:", "다음 레벨까지:",
-                "일평균 경험치:", "레벨업 예상:",
+                "이번 자동화 획득 경험치:", "오늘 로그인·마블 누적:",
+                "최근 3일 일평균:", "일평균 경험치:", "레벨업 예상:",
             ))
+            activity_details = values(lines, (
+                "로그인:", "출석:", "마블:", "주사위:", "순보상:",
+                "포인트 변동:", "처리 내용:", "보상 쪽지:",
+                "이니 정산:", "오늘 합계:",
+            ))
+            details = exp_details + [x for x in activity_details if x not in exp_details]
             details += [x for x in clean if "시간 초과" in x and x not in details]
         elif "백업" in title or "wow" in title.lower():
             status = "warning" if any(x in text for x in ("확인 필요", "불일치", "확인 불가", "로그 없음")) else "success"
@@ -148,7 +153,7 @@ def parse_report(markdown: str):
             status = "warning" if any(x in text for x in ("확인 필요", "실패", "오류")) else "success"
             summary = clean[0] if clean else "결과 확인"
             details = clean[1:7]
-        detail_limit = 14 if ("인벤" in title or "출석" in title) else (10 if ("poe" in title.lower() or "필터" in title) else 7)
+        detail_limit = 16 if ("인벤" in title or "출석" in title) else (10 if ("poe" in title.lower() or "필터" in title) else 7)
         sections.append(Section(title, status, summary, details[:detail_limit]))
 
     if not sections:
@@ -240,7 +245,7 @@ def render_png(sections, overall, date_label, output: Path):
         title_lines = lines_for(section.title, section_font, title_max)
         title_h = max(30, min(2, len(title_lines)) * 24)
         summary_lines = lines_for(section.summary, body_font, inner - 48)
-        detail_limit = 14 if ("인벤" in section.title or "출석" in section.title) else 7
+        detail_limit = 16 if ("인벤" in section.title or "출석" in section.title) else 7
         detail_lines = [
             lines_for(item, small_font, inner - 66)
             for item in section.details[:detail_limit]
