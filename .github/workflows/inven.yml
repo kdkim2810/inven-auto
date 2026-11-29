@@ -4,6 +4,9 @@ run-name: "인벤 출석 · ${{ github.event_name }} · ${{ inputs.mode || 'full
 on:
   schedule:
     - cron: '7 * * * *'
+  push:
+    paths:
+      - '.github/workflows/inven.yml'
   workflow_dispatch:
     inputs:
       mode:
@@ -234,7 +237,7 @@ jobs:
           retention-days: 7
 
   mail-test:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'mail_test' }}
+    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'mail_test') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -349,4 +352,4 @@ jobs:
           GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
           GMAIL_TO: ${{ secrets.GMAIL_TO }}
         run: |
-          python3 gmail_relay_send.py --text mail-preview/daily-report.txt --html mail-preview/daily-report.html --image mail-preview/daily-report.png --subject "인벤 · WoW · PoE 전체 일일 보고 (원본 데이터 복구)"
+          python3 gmail_relay_send.py --text mail-preview/daily-report.txt --html mail-preview/daily-report.html --image mail-preview/daily-report.png --subject "인벤 경험치·통계 상단 배치 수정본"
