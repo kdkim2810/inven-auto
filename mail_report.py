@@ -400,3 +400,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# Dashboard layout: prioritize level and EXP metrics in the Inven card.
