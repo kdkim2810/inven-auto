@@ -4,10 +4,6 @@ run-name: "인벤 출석 · ${{ github.event_name }} · ${{ inputs.mode || 'full
 on:
   schedule:
     - cron: '7 * * * *'
-  push:
-    paths:
-      - '.github/workflows/inven.yml'
-      - 'mail_report.py'
   workflow_dispatch:
     inputs:
       mode:
@@ -238,7 +234,7 @@ jobs:
           retention-days: 7
 
   mail-test:
-    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'mail_test') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'mail_test' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
