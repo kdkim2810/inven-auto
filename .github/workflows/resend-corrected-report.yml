@@ -1,0 +1,114 @@
+name: One-time corrected daily report resend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/resend-corrected-report.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  render-and-send:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install report dependencies and Korean fonts
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-nanum fonts-noto-cjk
+      - name: Re-run complete offline test suite
+        run: python -m unittest discover -s tests -v
+      - name: Rebuild report using the original PNG renderer
+        env:
+          REPORT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPORT_DATE_LABEL: "2026-12-03 일일 보고 · 수정 재발송"
+        run: |
+          cat > corrected-report.md <<'EOF'
+          ### 실패 | 인벤 출석 · 마블 — 08:01 실행 중단
+
+          **결과: 사전 검사 실패로 인벤 작업은 시작되지 않았습니다.**
+
+          **실행 시각:** 2026-12-03 08:01:41 (한국)
+
+          #### 처리 결과
+
+          - **로그인:** 시작 전
+          - **출석:** 시작 전
+          - **마블:** 시작 전
+          - **보상 쪽지:** 시작 전 · 새로 읽음 0통
+          - **주사위:** 시작 전 · 사용/구매 없음
+          - **처리 내용:** CGV PNG 렌더러 테스트 환경에 한글 폰트가 없어 사전 검사 128개 중 1건 실패(127개 통과). 인벤 로그인·출석·마블 작업은 시작 전에 중단됐습니다.
+          - **처리 내용:** 운영 워크플로에 fonts-nanum 및 fonts-noto-cjk 설치를 추가했습니다. 수정 후 전체 테스트 128개 통과를 확인한 실행: https://github.com/kdkim2810/inven-auto/actions/runs/46992764074
+          - **처리 내용:** Gmail 발송은 기존 PNG 렌더러 + HTML CID 인라인 이미지 + 일반 텍스트 대체 본문 구조를 사용합니다. 이번 재발송도 동일한 원본 렌더러와 MIME 경로로 생성합니다.
+
+          [원본 실패 실행](https://github.com/kdkim2810/inven-auto/actions/runs/46990536911)
+
+          #### 해피대낙 후기
+
+          | 항목 | 결과 |
+          |---|---|
+          | 결과 | 성공 |
+          | 로그인 | 성공 |
+          | 세션 갱신 | 완료 |
+          | 리뷰 등록 | 등록 성공 |
+          | 작성 문구 | 역시 대낙 GOAT |
+          | 작성 전 포인트 | 450P |
+          | 작성 후 포인트 | 500P |
+          | 포인트 변동 | +50P |
+          | 적립 확인 | 작성 후 재조회로 50P 증가 확인 |
+          | 현재 보유 포인트 | 500P |
+          | 확인 단계 | 작성 후 포인트 재조회 |
+          | 처리 내용 | 후기 등록과 50P 증가를 모두 확인했습니다. |
+          | 재시도 | 없음 |
+
+          ---
+
+          ### WoW 백업 점검
+
+          ✅ **PC 백업 성공** · 2026-12-03 02:00:02 (한국)
+
+          - **처리:** 1,389개 (81.3 MB) · **소요:** 00:00:06
+          - **검사:** 86,649개 항목 발견
+          - **Drive 파일 대조:** 추가·수정 182개 경로·용량·수정 시각 일치
+
+          ---
+
+          ### PoE1 필터 자동 갱신
+
+          **상태: 시즌 오프 · 자동 업데이트 일시 중지**
+
+          PoE1 시즌 종료에 따라 필터 원본 확인·다운로드·클라우드 전달을 건너뛰었습니다. 기존 PC 필터와 Google Drive 파일은 변경하지 않았습니다.
+          EOF
+          python3 mail_report.py --input corrected-report.md --output-dir mail-preview --date-label "$REPORT_DATE_LABEL"
+          test -s mail-preview/daily-report.png
+          grep -q 'cid:daily-report' mail-preview/daily-report.html
+      - name: Verify MIME inline image and fallback structure
+        run: python -m unittest tests.test_gmail_send -v
+      - name: Send corrected report using the original design
+        env:
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          GMAIL_TO: ${{ secrets.GMAIL_TO }}
+        run: |
+          python3 gmail_send.py \
+            --text mail-preview/daily-report.txt \
+            --html mail-preview/daily-report.html \
+            --image mail-preview/daily-report.png \
+            --subject "[기존 보고서 디자인 복구] 인벤 · 해피대낙 · WoW · PoE 통합 보고서"
+      - name: Upload sent report image for verification
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: corrected-daily-report-image
+          path: mail-preview/daily-report.png
+          if-no-files-found: ignore
+          retention-days: 3
