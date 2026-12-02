@@ -1,4 +1,4 @@
-"""Read-only nationwide CGV Avengers: Doomsday booking monitor."""
+"""Read-only nationwide CGV movie booking monitor."""
 from __future__ import annotations
 
 import html
@@ -316,7 +316,7 @@ def write_step_summary(result: dict, plain: str) -> None:
     summary_path = os.getenv("GITHUB_STEP_SUMMARY")
     if summary_path:
         with open(summary_path, "a", encoding="utf-8") as stream:
-            stream.write("## CGV 둠스데이 예매 모니터링\n\n")
+            stream.write(f"## CGV {MOVIE_NAME} 예매 모니터링\n\n")
             stream.write(plain + "\n")
 
 
