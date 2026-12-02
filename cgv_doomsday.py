@@ -140,94 +140,56 @@ def fetch_cgv_json_via_browser(url: str) -> dict:
             browser.close()
 
 
+def _fetch_with_curl_cffi(url: str) -> dict:
+    """Call CGV with a real Chrome-compatible TLS/HTTP fingerprint."""
+    from curl_cffi import requests as curl_requests
+
+    headers = {
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Referer": BOOKING_PAGE,
+        "Origin": "https://cgv.co.kr",
+        "Cache-Control": "no-cache",
+        "Pragma": "no-cache",
+    }
+    with curl_requests.Session(impersonate="chrome") as session:
+        # Establish the same first-party session a visitor gets before querying
+        # the public, read-only booking endpoint.
+        try:
+            session.get(
+                "https://cgv.co.kr/",
+                headers={"Accept-Language": headers["Accept-Language"]},
+                timeout=20,
+            )
+        except Exception:
+            pass
+        response = session.get(url, headers=headers, timeout=25)
+        try:
+            body = response.json()
+        except Exception:
+            body = None
+        return {
+            "httpStatus": response.status_code,
+            "body": body,
+            "preview": response.text[:300],
+        }
+
+
 def fetch_cgv_json(endpoint: str, params: dict) -> list:
-    """Call CGV's public read-only API using Node's native undici fetch."""
+    """Call CGV's public read-only API with Chrome TLS fingerprinting."""
     query = urlencode(params)
     url = f"{API_BASE}/{endpoint}?{query}"
-    node_script = r"""
-const url = process.argv[1];
-const ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36";
-const cookies = new Map();
-function absorb(response) {
-  for (const item of response.headers.getSetCookie()) {
-    const pair = item.split(";", 1)[0];
-    const i = pair.indexOf("=");
-    if (i > 0) cookies.set(pair.slice(0, i), pair.slice(i + 1));
-  }
-}
-async function main() {
-  try {
-    const home = await fetch("https://cgv.co.kr/", {
-      headers: {
-        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "accept-language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
-        "user-agent": ua
-      },
-      signal: AbortSignal.timeout(15000)
-    });
-    absorb(home);
-    await home.arrayBuffer();
-  } catch (_) {}
-  let last = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const headers = {
-      "accept": "application/json",
-      "accept-language": "ko-KR",
-      "cache-control": "no-cache",
-      "pragma": "no-cache",
-      "referer": "https://cgv.co.kr/cnm/movieBook/movie",
-      "sec-fetch-dest": "empty",
-      "sec-fetch-mode": "cors",
-      "sec-fetch-site": "same-origin",
-      "user-agent": ua
-    };
-    if (cookies.size) headers.cookie = [...cookies].map(([k,v]) => k + "=" + v).join("; ");
-    try {
-      const response = await fetch(url, {
-        headers,
-        redirect: "follow",
-        signal: AbortSignal.timeout(15000)
-      });
-      absorb(response);
-      const raw = await response.text();
-      let body = null;
-      try { body = JSON.parse(raw); } catch (_) {}
-      last = { httpStatus: response.status, body, preview: raw.slice(0, 300) };
-      if (response.ok) break;
-      if (response.status !== 403) break;
-      cookies.clear();
-      await new Promise(resolve => setTimeout(resolve, 400 * (attempt + 1)));
-    } catch (error) {
-      last = { error: String(error) };
-    }
-  }
-  process.stdout.write(JSON.stringify(last));
-}
-main().catch(error => {
-  process.stdout.write(JSON.stringify({ error: String(error) }));
-  process.exitCode = 1;
-});
-"""
-    completed = subprocess.run(
-        ["node", "-e", node_script, url],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    if completed.returncode != 0 and not completed.stdout.strip():
-        raise CgvCheckError("Node.js CGV 조회 실행 실패: " + completed.stderr[-500:])
+
     try:
-        result = __import__("json").loads(completed.stdout)
+        result = _fetch_with_curl_cffi(url)
     except Exception as exc:
-        raise CgvCheckError("CGV Node.js 조회 응답을 해석할 수 없습니다.") from exc
+        result = {"error": f"{type(exc).__name__}: {exc}"}
 
     if not isinstance(result, dict):
         raise CgvCheckError("CGV 응답을 읽지 못했습니다.")
 
-    # CGV blocks plain server-side fetches on some runner IPs. Retry only
-    # HTTP 403 inside Chromium, where the booking page establishes its own
-    # browser context and cookies. Other HTTP errors are not retried blindly.
+    # A 403 can be caused by transport fingerprint filtering. Retry the
+    # exact same read-only endpoint in a first-party Chromium page context.
     if result.get("httpStatus") == 403:
         try:
             browser_result = fetch_cgv_json_via_browser(url)
@@ -239,13 +201,13 @@ main().catch(error => {
                     if isinstance(browser_result, dict) else "응답 형식 오류"
                 )
                 raise CgvCheckError(
-                    f"CGV 브라우저 재조회도 실패했습니다 (HTTP {browser_status})."
+                    f"CGV Chrome TLS 요청 및 브라우저 재조회가 모두 실패했습니다 (HTTP {browser_status})."
                 )
         except CgvCheckError:
             raise
         except Exception as exc:
             raise CgvCheckError(
-                f"CGV 서버 조회 HTTP 403 및 브라우저 재시도 실패 ({type(exc).__name__})."
+                f"CGV Chrome TLS 요청 HTTP 403 및 브라우저 재시도 실패 ({type(exc).__name__})."
             ) from exc
 
     if result.get("httpStatus") != 200:
