@@ -340,13 +340,6 @@ def build_report(result: dict) -> tuple[str, str, str]:
         summary=summary,
         details=details,
     )
-    image_path = Path("cgv-doomsday-mail.png")
-    render_png(
-        [report_section],
-        section_status,
-        f"{checked_at} KST · CGV 실시간 예매 조회",
-        image_path,
-    )
     html_body = render_html(
         [report_section],
         section_status,
@@ -370,10 +363,34 @@ def write_step_summary(result: dict, plain: str) -> None:
             stream.write(plain + "\n")
 
 
-def send_report(subject: str, plain: str, html_body: str) -> None:
+def send_report(subject: str, plain: str, html_body: str, result: dict | None = None) -> None:
     Path("cgv-doomsday-mail.txt").write_text(plain, encoding="utf-8")
     Path("cgv-doomsday-mail.html").write_text(html_body, encoding="utf-8")
-    image_path = "cgv-doomsday-mail.png"
+    image_path = Path("cgv-doomsday-mail.png")
+    if result is not None:
+        status = result.get("status")
+        if status == "open":
+            details = [
+                f"전국 상영 회차: {result.get('schedule_count', 0)}회",
+                f"등록 극장: {result.get('theater_count', 0)}곳",
+                *[f"{region['name']}: {region['schedule_count']}회" for region in result.get("regions", [])],
+                f"개봉 예정일: {RELEASE_DATE}",
+                f"확인 시각: {result.get('checked_at', '확인 시각 없음')} (한국시간)",
+            ]
+            summary = f"예매 오픈 확인 · {result.get('schedule_count', 0)}회 / {result.get('theater_count', 0)}개 극장"
+            section_status = "success"
+        elif status == "not_open":
+            details = ["전국 지역별 예매 등록 회차가 확인되지 않았습니다.", f"개봉 예정일: {RELEASE_DATE}"]
+            summary, section_status = "현재 예매 미오픈 · 등록 회차 0회", "warning"
+        else:
+            details = [
+                f"오류 유형: {result.get('error_type', '확인 불가')}",
+                f"확인된 내용: {result.get('error_message', '상세 원인 확인 필요')}",
+                "예매 미오픈으로 판정하지 않았습니다.",
+            ]
+            summary, section_status = "CGV 응답 확인 실패 · 미오픈으로 간주하지 않음", "failure"
+        section = Section(f"CGV 예매 현황 · {MOVIE_NAME}", section_status, summary, details)
+        render_png([section], section_status, f"{result.get('checked_at', '')} KST · CGV 실시간 예매 조회", image_path)
 
     if os.getenv("GMAIL_RELAY_URL", "").strip() and os.getenv("GMAIL_RELAY_TOKEN", "").strip():
         sender = "gmail_relay_send.py"
@@ -407,7 +424,7 @@ def main() -> int:
     if result["status"] == "error":
         print("::warning title=CGV 예매 조회 오류::CGV 조회 오류 결과를 이메일로 전달합니다.")
 
-    send_report(subject, plain, html_body)
+    send_report(subject, plain, html_body, result)
     print("CGV_DOOMSDAY_REPORT_SENT", flush=True)
     return 0
 
