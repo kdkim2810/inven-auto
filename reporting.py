@@ -121,35 +121,39 @@ def render(report):
     elif report.get('experience_progress_status'):
         lines += ['', '#### 인벤 레벨·경험치', '',
                   '- ' + report['experience_progress_status']]
+    check_only = bool(report.get('check_only') or report.get('status') == 'check_passed')
     lines += ['#### 처리 결과', '',
               '- **로그인:** ' + cell(report.get('login', '시작 전')),
               '- **출석:** ' + cell(report.get('attendance', '시작 전')),
               '- **마블:** ' + cell(report.get('marble', '시작 전')),
-              '- **보상 쪽지:** ' + cell(report.get('notes', '시작 전')) + f" · 새로 읽음 {report.get('notes_read', 0)}통",
-              f"- **주사위:** 무료 {report.get('free_rolls',0)}회 / 추가 {report.get('paid_rolls',0)}회", '',
-              '#### 이번 실행 보상', '',
-              '이번 실행에서 새로 확인된 보상만 표시합니다. 이전 실행분은 오늘 마블 누적에 포함됩니다.', '',
-              '- **출석:** ' + cell(report.get('attendance_reward_label', '이번 실행에서 별도 보상 수치 확인 없음')) + ' (마블과 별도)']
-    net = report.get('marble_net')
-    gross, cost = report.get('marble_gross_ini'), report.get('purchase_cost')
-    if net is not None and gross is not None and cost is not None:
-        # Calculate from confirmed income and cost, never from a cached net.
-        lines += [f"- **마블 순보상:** 경험치 {net['experience']} · 베니 {net['beni']} · **이니 {gross - cost:+,}**",
-                  f"- **이니 정산:** 획득 {gross:,} − 구매비 {cost:,} = **순이니 {gross - cost:+,}**"]
+              '- **보상 쪽지:** ' + cell(report.get('notes', '시작 전')) + f" · 새로 읽음 {report.get('notes_read', 0)}통"]
+    if check_only:
+        lines += ['', '**읽기 전용 점검:** 출석 도장·주사위 사용/구매·보상 쪽지 읽음 처리는 실행하지 않았습니다.']
     else:
-        lines += ['- 마블 순보상: 확인 불가 (0으로 간주하지 않음)', '']
-        if cost is not None:
-            lines.append(f'- 기록으로 확인된 실제 구매비: {cost:,}이니')
+        lines += [f"- **주사위:** 무료 {report.get('free_rolls',0)}회 / 추가 {report.get('paid_rolls',0)}회", '',
+                  '#### 이번 실행 보상', '',
+                  '이번 실행에서 새로 확인된 보상만 표시합니다. 이전 실행분은 오늘 마블 누적에 포함됩니다.', '',
+                  '- **출석:** ' + cell(report.get('attendance_reward_label', '이번 실행에서 별도 보상 수치 확인 없음')) + ' (마블과 별도)']
+        net = report.get('marble_net')
+        gross, cost = report.get('marble_gross_ini'), report.get('purchase_cost')
+        if net is not None and gross is not None and cost is not None:
+            # Calculate from confirmed income and cost, never from a cached net.
+            lines += [f"- **마블 순보상:** 경험치 {net['experience']} · 베니 {net['beni']} · **이니 {gross - cost:+,}**",
+                      f"- **이니 정산:** 획득 {gross:,} − 구매비 {cost:,} = **순이니 {gross - cost:+,}**"]
         else:
-            lines += ['- 실제 구매비: 확인 불가 (0으로 간주하지 않음)',
-                      f"- 구매 확인창 승인 금액: {report.get('purchase_reserved',0)}이니 (실제 차감 확정액과 다를 수 있음)"]
-    day = report.get('marble_day_net')
-    if day is not None:
-        day_gross, day_cost = report['marble_day_gross_ini'], report['marble_day_purchase_cost']
-        lines += ['', '#### 오늘 마블 누적', '',
-                  '이전 실행을 포함한 오늘의 합계입니다.',
-                  f"- 오늘 합계: 경험치 {day['experience']} · 베니 {day['beni']} · 순이니 {day_gross - day_cost:+,}",
-                  f'- 오늘 누적 이니 계산: 획득 {day_gross:,} − 구매비 {day_cost:,} = **순이니 {day_gross - day_cost:+,}**']
+            lines += ['- 마블 순보상: 확인 불가 (0으로 간주하지 않음)', '']
+            if cost is not None:
+                lines.append(f'- 기록으로 확인된 실제 구매비: {cost:,}이니')
+            else:
+                lines += ['- 실제 구매비: 확인 불가 (0으로 간주하지 않음)',
+                          f"- 구매 확인창 승인 금액: {report.get('purchase_reserved',0)}이니 (실제 차감 확정액과 다를 수 있음)"]
+        day = report.get('marble_day_net')
+        if day is not None:
+            day_gross, day_cost = report['marble_day_gross_ini'], report['marble_day_purchase_cost']
+            lines += ['', '#### 오늘 마블 누적', '',
+                      '이전 실행을 포함한 오늘의 합계입니다.',
+                      f"- 오늘 합계: 경험치 {day['experience']} · 베니 {day['beni']} · 순이니 {day_gross - day_cost:+,}",
+                      f'- 오늘 누적 이니 계산: 획득 {day_gross:,} − 구매비 {day_cost:,} = **순이니 {day_gross - day_cost:+,}**']
     if report.get('settlement_error'):
         lines.append('- 별도 정산 오류: ' + report['settlement_error'])
     if f:
@@ -170,7 +174,7 @@ def base_report():
             'trigger': {'schedule':'예약 실행', 'workflow_dispatch':'외부 예약 호출 또는 직접 실행(workflow_dispatch)'}.get(os.getenv('GITHUB_EVENT_NAME'), '로컬 실행'),
             'run_url': f'https://github.com/{repo}/actions/runs/{run}' if repo and run else None,
             'login':'시작 전', 'attendance':'시작 전', 'marble':'시작 전', 'notes':'시작 전', 'notes_read':0,
-            'free_rolls':0, 'paid_rolls':0, 'purchase_cost':None, 'marble_net':None,
+            'free_rolls':0, 'paid_rolls':0, 'purchase_cost':None, 'marble_net':None, 'check_only':False,
             'purchase_reserved':0}
 
 
