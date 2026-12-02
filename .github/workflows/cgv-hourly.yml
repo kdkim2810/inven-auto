@@ -3,7 +3,7 @@ run-name: "CGV hourly · ${{ github.event_name }}"
 
 on:
   schedule:
-    - cron: '17 * * * *'
+    - cron: '17 */4 * * *'
   workflow_dispatch:
 
 permissions:
