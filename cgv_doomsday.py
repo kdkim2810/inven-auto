@@ -348,6 +348,10 @@ def build_report(result: dict) -> tuple[str, str, str]:
         f"{checked_at} KST · CGV 실시간 예매 조회",
     )
     html_body = html_body.replace(
+        "자동화 보고서 이미지가 표시되지 않으면 아래 실행 로그에서 인벤 자동화·WoW 백업·PoE 필터의 상세 결과를 확인하세요.",
+        "보고서 이미지가 표시되지 않으면 아래 CGV 영화 상세 또는 예매 페이지에서 예매 현황을 확인하세요.",
+    )
+    html_body = html_body.replace(
         "상세 링크는 실행 기록에서 확인할 수 있습니다.",
         f'<a href="{html.escape(MOVIE_PAGE, quote=True)}" style="color:#7DB4FF">CGV 영화 상세</a>'
         f' &nbsp;·&nbsp; <a href="{html.escape(BOOKING_PAGE, quote=True)}" style="color:#7DB4FF">CGV 예매 페이지</a>',
