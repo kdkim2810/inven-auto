@@ -452,7 +452,7 @@ def send_report(subject: str, plain: str, html_body: str, result: dict | None = 
         section = Section(f"CGV 예매 현황 · {MOVIE_NAME}", section_status, summary, details)
         render_png([section], "success" if status == "open" else section_status, f"{result.get('checked_at', '')} KST · CGV 실시간 예매 조회", image_path)
 
-    sender = "gmail_send.py"
+    sender = "gmail_relay_send.py" if os.getenv("GMAIL_RELAY_URL", "").strip() and os.getenv("GMAIL_RELAY_TOKEN", "").strip() else "gmail_send.py"
 
     subprocess.run(
         [
