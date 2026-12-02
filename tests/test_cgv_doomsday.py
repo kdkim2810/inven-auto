@@ -1,9 +1,15 @@
 import unittest
+import base64
+from email import policy
+from email.parser import BytesParser
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from unittest.mock import patch
 
 from cgv_doomsday import CgvCheckError, build_report, fetch_ilsan_showtimes, summarize_regions
 from mail_report import Section
+from gmail_send import build_message
 
 
 class CgvDoomsdayTests(unittest.TestCase):
@@ -179,6 +185,26 @@ class CgvDoomsdayTests(unittest.TestCase):
 
     def test_available_badge_is_supported_by_shared_mail_renderer(self):
         self.assertEqual(Section("CGV", "available", "예매 가능", []).palette[2], "예매 가능")
+
+    def test_png_only_email_contains_no_html_part(self):
+        with TemporaryDirectory() as directory:
+            image = Path(directory) / "report.png"
+            image.write_bytes(b"fake-png-data")
+            raw = build_message(
+                "test@example.com",
+                "CGV test",
+                "CGV 일산점 예매 가능",
+                "<html>must not be sent</html>",
+                image,
+                image_only=True,
+            )
+            message = BytesParser(policy=policy.default).parsebytes(
+                base64.urlsafe_b64decode(raw)
+            )
+            parts = list(message.walk())
+            self.assertFalse(any(part.get_content_type() == "text/html" for part in parts))
+            self.assertTrue(any(part.get_content_type() == "image/png" for part in parts))
+            self.assertTrue(any(part.get_filename() == "report.png" for part in parts))
 
 
 if __name__ == "__main__":
