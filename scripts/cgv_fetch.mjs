@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // CGV read-only API transport. Native Node/Undici fetch has a TLS fingerprint
 // accepted by CGV where curl/curl_cffi may receive Cloudflare HTTP 403.
+import { createHmac } from "node:crypto";
 const url = process.argv[2];
 if (!url) { console.error("Usage: node scripts/cgv_fetch.mjs <url>"); process.exit(2); }
 const origin = "https://cgv.co.kr/";
 
 const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+const signingSecret = "ydqXY0ocnFLmJGHr_zNzFcpjwAsXq_8JcBNURAkRscg";
 const cookies = new Map();
 function absorb(headers) {
   for (const value of headers.getSetCookie?.() ?? []) {
@@ -27,15 +29,24 @@ async function bootstrap() {
   } catch { /* bootstrap cookie is optional; API response is authoritative */ }
 }
 async function main() {
-  await bootstrap();
+  // The public CGV frontend signs requests; do not rely on an unsigned browser endpoint.\n  await bootstrap();
   let response;
   for (let attempt = 0; attempt < 3; attempt++) {
+    const parsedUrl = new URL(url);
+    const endpoint = parsedUrl.pathname.split("/").pop();
+    const signingPath = "/cnm/atkt/" + endpoint;
+    const timestamp = Math.floor(Date.now() / 1000).toString();
+    const signature = createHmac("sha256", signingSecret)
+      .update(timestamp + "|" + signingPath + "|")
+      .digest("base64");
     const headers = {
       accept: "application/json",
       "accept-language": "ko-KR",
-      "user-agent": ua
+      "user-agent": ua,
+      "x-timestamp": timestamp,
+      "x-signature": signature
     };
-    if (url.includes("searchMovScnInfo")) {
+    if (endpoint === "searchMovScnInfo") {
       headers.origin = "https://cgv.co.kr";
       headers.referer = "https://cgv.co.kr/cnm/movieBook/cinema";
       headers["sec-fetch-site"] = "same-origin";
