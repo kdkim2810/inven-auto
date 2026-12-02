@@ -1,8 +1,9 @@
-name: CGV API transport smoke test
+name: CGV signed API transport smoke test
 on:
   push:
     paths:
-      - "scripts/cgv_curl_smoke.py"
+      - "scripts/cgv_fetch.mjs"
+      - "scripts/cgv_signed_smoke.mjs"
       - "cgv_doomsday.py"
       - ".github/workflows/cgv-node-smoke.yml"
   workflow_dispatch:
@@ -14,10 +15,8 @@ jobs:
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-node@v4
         with:
-          python-version: '3.12'
-      - name: Install curl_cffi
-        run: python -m pip install "curl_cffi>=0.13.0"
-      - name: Verify live CGV JSON endpoints
-        run: python scripts/cgv_curl_smoke.py
+          node-version: '22'
+      - name: Verify signed CGV API endpoints
+        run: node scripts/cgv_signed_smoke.mjs
