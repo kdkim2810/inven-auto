@@ -9,7 +9,6 @@ from email.message import EmailMessage
 from pathlib import Path
 from urllib.parse import quote
 
-import requests
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 SEND_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
@@ -24,6 +23,7 @@ def required(name: str) -> str:
 
 
 def access_token() -> str:
+    import requests
     response = requests.post(
         TOKEN_URL,
         data={
@@ -88,6 +88,7 @@ def main() -> None:
         Path(args.image),
         image_only=args.image_only,
     )
+    import requests
     response = requests.post(
         SEND_URL,
         headers={"Authorization": f"Bearer {access_token()}"},
