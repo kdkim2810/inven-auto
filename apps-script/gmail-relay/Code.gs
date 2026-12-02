@@ -12,14 +12,15 @@ function doPost(e) {
     const subject = String(data.subject || '').trim();
     const textBody = String(data.text || '');
     const htmlBody = String(data.html || '');
-    if (!to || !subject || !textBody || !htmlBody) throw new Error('Missing required mail fields');
-    const options = { htmlBody: htmlBody, name: '자동화 일일 보고' };
+    if (!to || !subject || !textBody) throw new Error('Missing required mail fields');
+    const options = { name: '자동화 일일 보고' };
+    if (htmlBody) options.htmlBody = htmlBody;
     if (data.image_base64) {
       const bytes = Utilities.base64Decode(String(data.image_base64));
       if (bytes.length > 2 * 1024 * 1024) throw new Error('Inline image exceeds 2 MB');
-      options.inlineImages = {
-        'daily-report': Utilities.newBlob(bytes, 'image/png', 'daily-report.png')
-      };
+      const image = Utilities.newBlob(bytes, 'image/png', 'daily-report.png');
+      if (htmlBody) options.inlineImages = { 'daily-report': image };
+      else options.attachments = [image];
     }
     GmailApp.sendEmail(to, subject, textBody, options);
     return json({ ok: true });
