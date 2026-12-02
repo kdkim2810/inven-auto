@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 from unittest.mock import MagicMock, patch
 
-from cgv_doomsday import CgvCheckError, build_report, fetch_ilsan_showtimes, summarize_regions
+from cgv_doomsday import CgvCheckError, build_report, check_cgv, fetch_ilsan_showtimes, summarize_regions
 from mail_report import Section
 from gmail_send import build_message
 from cgv_report_image import render_cgv_png
@@ -218,6 +218,43 @@ class CgvDoomsdayTests(unittest.TestCase):
     def test_invalid_show_date_is_rejected(self):
         with self.assertRaises(CgvCheckError):
             fetch_ilsan_showtimes("30001811", "2026-12-03")
+
+    @patch("cgv_doomsday.fetch_branch_showtimes")
+    @patch("cgv_doomsday.fetch_ilsan_showtimes")
+    def test_check_cgv_queries_three_benchmarks_but_keeps_ilsan_primary(self, ilsan_fetch, branch_fetch):
+        ilsan_fetch.return_value = [{"start": "19:00", "end": "21:00"}]
+        branch_fetch.side_effect = [[{"start": "18:00"}], [], [{"start": "20:00"}]]
+        result = check_cgv()
+        self.assertEqual(result["status"], "open")
+        self.assertEqual(len(result["ilsan_showtimes"]), 1)
+        self.assertEqual([x["theater_code"] for x in result["benchmark_branches"]], ["0013", "0059", "0074"])
+        self.assertEqual([x["status"] for x in result["benchmark_branches"]], ["open", "not_open", "open"])
+        self.assertEqual(branch_fetch.call_count, 3)
+
+    @patch("cgv_doomsday.fetch_branch_showtimes")
+    @patch("cgv_doomsday.fetch_ilsan_showtimes")
+    def test_benchmark_error_does_not_hide_ilsan_result(self, ilsan_fetch, branch_fetch):
+        ilsan_fetch.return_value = []
+        branch_fetch.side_effect = [CgvCheckError("timeout"), [], []]
+        result = check_cgv()
+        self.assertEqual(result["status"], "not_open")
+        self.assertEqual(result["benchmark_branches"][0]["status"], "error")
+        self.assertEqual(result["benchmark_branches"][1]["status"], "not_open")
+
+    def test_report_includes_benchmark_results_while_prioritizing_ilsan(self):
+        result = {
+            "status": "not_open", "checked_at": "2026-12-02 22:00:00", "ilsan_showtimes": [],
+            "benchmark_branches": [
+                {"name": "용산아이파크몰", "annual_visitors": "303만", "status": "open", "showtimes": [{"start": "19:00"}]},
+                {"name": "영등포타임스퀘어", "annual_visitors": "139만", "status": "not_open", "showtimes": []},
+                {"name": "왕십리", "annual_visitors": "93만", "status": "error", "showtimes": []},
+            ],
+        }
+        _, plain, _ = build_report(result)
+        self.assertIn("CGV 일산점", plain)
+        self.assertIn("용산아이파크몰 (303만): 1회", plain)
+        self.assertIn("영등포타임스퀘어 (139만): 상영정보 없음", plain)
+        self.assertIn("왕십리 (93만): 조회 오류", plain)
 
     def test_open_report_includes_ilsan_times_and_booking_available_wording(self):
         item = {
