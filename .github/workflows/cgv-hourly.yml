@@ -2,8 +2,6 @@ name: CGV 4-hour booking monitor
 run-name: "CGV hourly · ${{ github.event_name }}"
 
 on:
-  schedule:
-    - cron: '10 */4 * * *'
   workflow_dispatch:
 
 permissions:
