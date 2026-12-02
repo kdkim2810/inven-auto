@@ -1,6 +1,9 @@
 import unittest
 
-from cgv_doomsday import CgvCheckError, build_report, summarize_regions
+from unittest.mock import patch
+
+from cgv_doomsday import CgvCheckError, build_report, fetch_ilsan_showtimes, summarize_regions
+from mail_report import Section
 
 
 class CgvDoomsdayTests(unittest.TestCase):
@@ -113,6 +116,64 @@ class CgvDoomsdayTests(unittest.TestCase):
         self.assertIn("예매 미오픈으로 판정하지 않았습니다", plain)
         self.assertIn("조회 오류", plain)
         self.assertIn("cid:daily-report", html_body)
+
+    @patch("cgv_doomsday.fetch_cgv_json")
+    def test_ilsan_showtime_parsing_filters_exact_movie_and_keeps_times(self, fetch):
+        fetch.side_effect = [
+            [
+                {
+                    "movNo": "30001811",
+                    "scnsrtTm": "1450",
+                    "scnendTm": "1647",
+                    "scnsNm": "1관 (리클라이너,Laser)",
+                    "movkndDsplNm": "2D",
+                    "frSeatCnt": "61",
+                    "stcnt": "64",
+                },
+                {
+                    "movNo": "30001943",
+                    "scnsrtTm": "1800",
+                    "scnendTm": "2000",
+                    "scnsNm": "2관",
+                    "frSeatCnt": "20",
+                    "stcnt": "100",
+                },
+            ],
+            *[[] for _ in range(6)],
+        ]
+        result = fetch_ilsan_showtimes("30001811", days=7)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["start"], "14:50")
+        self.assertEqual(result[0]["end"], "16:47")
+        self.assertEqual(result[0]["screen"], "1관 (리클라이너,Laser)")
+        self.assertEqual(result[0]["remaining_seats"], 61)
+        self.assertEqual(result[0]["total_seats"], 64)
+        self.assertEqual(fetch.call_count, 7)
+
+    def test_open_report_includes_ilsan_times_and_booking_available_wording(self):
+        item = {
+            "date_label": "12/03",
+            "start": "14:50",
+            "end": "16:47",
+            "screen": "1관 (리클라이너,Laser)",
+            "remaining_seats": 61,
+            "total_seats": 64,
+        }
+        subject, plain, html_body = build_report({
+            "status": "open",
+            "checked_at": "2026-12-02 22:00:00",
+            "schedule_count": 602,
+            "theater_count": 171,
+            "regions": [],
+            "ilsan_showtimes": [item],
+        })
+        self.assertIn("예매 가능", subject)
+        self.assertIn("14:50–16:47", plain)
+        self.assertIn("1관 (리클라이너,Laser)", plain)
+        self.assertIn("잔여 61/64", plain)
+
+    def test_available_badge_is_supported_by_shared_mail_renderer(self):
+        self.assertEqual(Section("CGV", "available", "예매 가능", []).palette[2], "예매 가능")
 
 
 if __name__ == "__main__":
