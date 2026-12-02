@@ -5,6 +5,47 @@ from mail_report import Section, parse_report, render_html
 
 class MailReportHtmlTests(unittest.TestCase):
 
+    def test_read_only_inven_check_does_not_present_zero_filled_rewards_as_real(self):
+        markdown = """### 연결 검사 성공 | 인벤 출석·마블
+
+**결과: 연결 검사 성공. 출석 보상·주사위·쪽지 읽음 처리는 하지 않았습니다.**
+
+#### 인벤 레벨·경험치
+- **현재 레벨:** Lv68
+- **현재 경험치:** 106,431 / 107,001 (88%) · 다음 레벨까지 570 EXP
+
+#### 처리 결과
+- **로그인:** 로그인 성공; 본인 닉네임 확인 완료
+- **출석:** 점검 모드: 도장 클릭 안 함
+- **마블:** 점검 모드: 무료 6회·추가 2회 남음; 실행 안 함
+- **보상 쪽지:** 점검 모드: 오늘 출석 쪽지 0통 안읽음; 읽음 처리 안 함
+- **주사위:** 무료 0회 / 추가 0회
+
+#### 오늘 마블 누적
+- 오늘 합계: 경험치 0 · 베니 0 · 순이니 +0
+"""
+        sections, _ = parse_report(markdown)
+        inven = sections[0]
+        self.assertIn("마블: 점검 모드: 무료 6회·추가 2회 남음; 실행 안 함", inven.details)
+        self.assertNotIn("주사위: 무료 0회 / 추가 0회", inven.details)
+        self.assertFalse(any("오늘 합계:" in line for line in inven.details))
+
+    def test_poe_paused_card_explains_pause_and_resume(self):
+        markdown = """### POE1 필터 자동 갱신
+
+**상태: 시즌 오프 · 자동 업데이트 일시 중지**
+
+PoE1 시즌 종료에 따라 필터 원본 확인·다운로드·클라우드 전달을 건너뛰었습니다. 기존 PC 필터와 Google Drive 전달 파일은 변경하지 않았습니다.
+
+**재개 방법:** GitHub 저장소 변수 `POE_FILTER_UPDATES_ENABLED`를 `true`로 변경하면 다음 일일 실행부터 자동 갱신이 재개됩니다.
+"""
+        sections, _ = parse_report(markdown)
+        poe = sections[0]
+        self.assertEqual(poe.status, "paused")
+        self.assertTrue(any("시즌 종료" in line for line in poe.details))
+        self.assertTrue(any("기존 PC 필터" in line for line in poe.details))
+        self.assertTrue(any("재개 방법:" in line for line in poe.details))
+
     def test_happy_daenak_table_is_included_in_daily_report(self):
         markdown = """### 인벤 출석·마블
 - 출석: 완료
