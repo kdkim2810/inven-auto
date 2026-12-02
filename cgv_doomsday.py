@@ -10,6 +10,8 @@ from pathlib import Path
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
+from mail_report import Section, render_html, render_png
+
 BOOKING_PAGE = "https://cgv.co.kr/cnm/movieBook/movie"
 MOVIE_PAGE = "https://cgv.co.kr/cnm/cgvChart/movieChart/30001943"
 API_BASE = "https://cgv.co.kr/api/v1/booking"
@@ -297,18 +299,66 @@ def build_report(result: dict) -> tuple[str, str, str]:
             f"확인된 내용: {html.escape(str(result.get('error_message', '상세 원인 확인 필요')))}</p>"
         )
 
-    html_body = f"""<!doctype html>
-<html lang="ko"><body style="margin:0;padding:24px;background:#111827;color:#e5e7eb;font-family:Arial,'Malgun Gothic',sans-serif">
-<div style="max-width:760px;margin:auto;padding:24px;background:#1f2937;border:1px solid #374151;border-radius:14px">
-<div style="font-size:12px;letter-spacing:1px;color:#94a3b8">CGV BOOKING MONITOR</div>
-<h2 style="margin:12px 0 8px">{MOVIE_NAME}</h2>
-<div style="display:inline-block;padding:7px 12px;border-radius:8px;background:#0f172a;color:{color};font-weight:bold">{label}</div>
-<p style="color:#cbd5e1;line-height:1.8">확인 시각: {html.escape(checked_at)} (한국시간)<br>
-개봉 예정일: {RELEASE_DATE}</p>
-{region_html}
-<p style="margin-top:26px"><a style="color:#93c5fd" href="{MOVIE_PAGE}">CGV 영화 상세</a>
-&nbsp;·&nbsp; <a style="color:#93c5fd" href="{BOOKING_PAGE}">CGV 예매 페이지</a></p>
-</div></body></html>"""
+    # Render with the same dark, high-contrast PNG dashboard used by the
+    # regular daily automation email. The image is the primary email content;
+    # HTML is only a compact CID-image wrapper and fallback.
+    if status == "open":
+        region_lines = [
+            f"{region['name']}: {region['schedule_count']}회"
+            for region in result.get("regions", [])
+        ]
+        details = [
+            f"전국 상영 회차: {result.get('schedule_count', 0)}회",
+            f"등록 극장: {result.get('theater_count', 0)}곳",
+            *region_lines,
+            f"개봉 예정일: {RELEASE_DATE}",
+            f"확인 시각: {checked_at} (한국시간)",
+        ]
+        section_status = "success"
+        summary = f"예매 오픈 확인 · {result.get('schedule_count', 0)}회 / {result.get('theater_count', 0)}개 극장"
+    elif status == "not_open":
+        details = [
+            "전국 지역별 예매 등록 회차가 확인되지 않았습니다.",
+            f"개봉 예정일: {RELEASE_DATE}",
+            f"확인 시각: {checked_at} (한국시간)",
+        ]
+        section_status = "warning"
+        summary = "현재 예매 미오픈 · 등록 회차 0회"
+    else:
+        details = [
+            f"오류 유형: {result.get('error_type', '확인 불가')}",
+            f"확인된 내용: {result.get('error_message', '상세 원인 확인 필요')}",
+            "예매 미오픈으로 판정하지 않았습니다.",
+            f"확인 시각: {checked_at} (한국시간)",
+        ]
+        section_status = "failure"
+        summary = "CGV 응답 확인 실패 · 미오픈으로 간주하지 않음"
+
+    report_section = Section(
+        title=f"CGV 예매 현황 · {MOVIE_NAME}",
+        status=section_status,
+        summary=summary,
+        details=details,
+    )
+    image_path = Path("cgv-doomsday-mail.png")
+    render_png(
+        [report_section],
+        section_status,
+        f"{checked_at} KST · CGV 실시간 예매 조회",
+        image_path,
+    )
+    html_body = render_html(
+        [report_section],
+        section_status,
+        None,
+        None,
+        f"{checked_at} KST · CGV 실시간 예매 조회",
+    )
+    html_body = html_body.replace(
+        "상세 링크는 실행 기록에서 확인할 수 있습니다.",
+        f'<a href="{html.escape(MOVIE_PAGE, quote=True)}" style="color:#7DB4FF">CGV 영화 상세</a>'
+        f' &nbsp;·&nbsp; <a href="{html.escape(BOOKING_PAGE, quote=True)}" style="color:#7DB4FF">CGV 예매 페이지</a>',
+    )
     return subject, plain, html_body
 
 
@@ -323,7 +373,7 @@ def write_step_summary(result: dict, plain: str) -> None:
 def send_report(subject: str, plain: str, html_body: str) -> None:
     Path("cgv-doomsday-mail.txt").write_text(plain, encoding="utf-8")
     Path("cgv-doomsday-mail.html").write_text(html_body, encoding="utf-8")
-    image_path = "/tmp/cgv-no-inline-image.png"
+    image_path = "cgv-doomsday-mail.png"
 
     if os.getenv("GMAIL_RELAY_URL", "").strip() and os.getenv("GMAIL_RELAY_TOKEN", "").strip():
         sender = "gmail_relay_send.py"
