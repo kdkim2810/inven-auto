@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import json
 import os
 import subprocess
 import sys
@@ -207,15 +208,39 @@ def _fetch_with_curl_cffi(url: str) -> dict:
         }
 
 
+def _fetch_with_node(url: str) -> dict:
+    """Use Node's native Undici fetch; CGV currently blocks curl TLS fingerprints."""
+    script = Path(__file__).resolve().parent / "scripts" / "cgv_fetch.mjs"
+    completed = subprocess.run(
+        ["node", str(script), url],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=55,
+    )
+    try:
+        result = json.loads(completed.stdout)
+    except Exception as exc:
+        raise CgvCheckError("CGV Node transport returned invalid JSON.") from exc
+    if not isinstance(result, dict):
+        raise CgvCheckError("CGV Node transport returned an invalid response.")
+    return result
+
+
 def fetch_cgv_json(endpoint: str, params: dict) -> list:
-    """Call CGV's public read-only API with Chrome TLS fingerprinting."""
+    """Call CGV's public read-only API using Node's native TLS/HTTP transport."""
     query = urlencode(params)
     url = f"{API_BASE}/{endpoint}?{query}"
 
     try:
-        result = _fetch_with_curl_cffi(url)
-    except Exception as exc:
-        result = {"error": f"{type(exc).__name__}: {exc}"}
+        result = _fetch_with_node(url)
+    except Exception as node_exc:
+        print(f"CGV Node transport failed: {type(node_exc).__name__}: {node_exc}")
+        try:
+            result = _fetch_with_curl_cffi(url)
+        except Exception as exc:
+            result = {"error": f"{type(exc).__name__}: {exc}"}
 
     if not isinstance(result, dict):
         raise CgvCheckError("CGV 응답을 읽지 못했습니다.")
