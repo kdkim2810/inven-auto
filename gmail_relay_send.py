@@ -27,6 +27,10 @@ def main():
         # Backward-compatible aliases for older deployed relay revisions.
         "body": Path(args.text).read_text(encoding="utf-8"),
         "textBody": Path(args.text).read_text(encoding="utf-8"),
+        "message": Path(args.text).read_text(encoding="utf-8"),
+        "recipient": required("GMAIL_TO"),
+        "email": required("GMAIL_TO"),
+        "toEmail": required("GMAIL_TO"),
         "html": "" if args.image_only else Path(args.html).read_text(encoding="utf-8"),
         "image_base64": base64.b64encode(image.read_bytes()).decode("ascii") if image.exists() else "",
     }
