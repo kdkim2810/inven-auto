@@ -426,6 +426,10 @@ def write_step_summary(result: dict, plain: str) -> None:
 
 def send_report(subject: str, plain: str, html_body: str, result: dict | None = None) -> None:
     Path("cgv-doomsday-mail.txt").write_text(plain, encoding="utf-8")
+    # The report itself remains a carefully rendered PNG. A tiny HTML wrapper
+    # places that PNG inline (CID) so Gmail shows the full-colour dashboard
+    # immediately when the message is opened, rather than as an attachment.
+    Path("cgv-doomsday-mail.html").write_text(html_body, encoding="utf-8")
     image_path = Path("cgv-doomsday-mail.png")
     if result is not None:
         status = result.get("status")
@@ -475,7 +479,7 @@ def send_report(subject: str, plain: str, html_body: str, result: dict | None = 
             sender,
             "--text", "cgv-doomsday-mail.txt",
             "--image", image_path,
-            "--image-only",
+            "--html", "cgv-doomsday-mail.html",
             "--subject", subject,
         ],
         check=True,
