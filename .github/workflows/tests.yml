@@ -15,12 +15,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install Korean fonts for report image tests
-        run: |
-          if ! apt-cache show fonts-nanum 2>/dev/null | grep -q 'Package: fonts-nanum' || ! apt-cache show fonts-noto-cjk 2>/dev/null | grep -q 'Package: fonts-noto-cjk'; then
-            sudo apt-get update
-          fi
-          sudo apt-get install -y --no-install-recommends fonts-nanum fonts-noto-cjk
+      - name: Restore cached Korean report fonts
+        id: report-font-cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/report-fonts
+          key: report-fonts-ubuntu24-noto-nanum-v1
+      - name: Prepare Korean report fonts (install only on cache miss)
+        run: bash scripts/prepare_report_fonts.sh
       - name: Install Python test dependencies
         run: python -m pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
