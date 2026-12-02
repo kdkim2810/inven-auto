@@ -1,4 +1,6 @@
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import subprocess
 import sys
 
@@ -46,7 +48,7 @@ Path("cgv-ilsan-test.txt").write_text(
 subprocess.run(
     [
         sys.executable,
-        "gmail_send.py",
+        "gmail_relay_send.py",
         "--text", "cgv-ilsan-test.txt",
         "--image", str(image),
         "--image-only",
