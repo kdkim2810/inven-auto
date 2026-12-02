@@ -1,0 +1,20 @@
+name: CGV public relay smoke test
+on:
+  push:
+    paths:
+      - "scripts/cgv_proxy_smoke.mjs"
+      - ".github/workflows/cgv-proxy-smoke.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-public-relay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify public CGV relay endpoints
+        run: node scripts/cgv_proxy_smoke.mjs
