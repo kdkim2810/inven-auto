@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   verify-cgv-api:
-    runs-on: windows-latest
+    runs-on: macos-15
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v6
