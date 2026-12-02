@@ -10,6 +10,7 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
 from mail_report import Section, render_html
@@ -18,6 +19,7 @@ from cgv_report_image import render_cgv_png
 BOOKING_PAGE = "https://cgv.co.kr/cnm/movieBook/movie"
 MOVIE_PAGE = "https://cgv.co.kr/cnm/cgvChart/movieChart/30001943"
 API_BASE = "https://cgv.co.kr/api/v1/booking"
+PUBLIC_RELAY_BASE = "https://mcp.aka.page/api/cgv/timetable"
 COMPANY_CODE = "A420"
 MOVIE_NO = os.getenv("CGV_MOVIE_NO", "30001943").strip()
 MOVIE_NAME = os.getenv("CGV_MOVIE_NAME", "어벤져스-둠스데이").strip()
@@ -295,66 +297,94 @@ def fetch_cgv_json(endpoint: str, params: dict) -> list:
 
 
 def fetch_ilsan_showtimes(movie_no: str, show_date: str = SHOW_DATE) -> list[dict]:
-    """Fetch showtimes for one explicitly selected calendar date at CGV Ilsan."""
+    """Fetch all CGV Ilsan schedules through the documented public CGV relay."""
     try:
         target = datetime.strptime(show_date, "%Y%m%d").date()
     except ValueError as exc:
         raise CgvCheckError("CGV_SHOW_DATE는 YYYYMMDD 형식이어야 합니다.") from exc
-    rows = fetch_cgv_json(
-        "searchMovScnInfo",
-        {
-            "coCd": COMPANY_CODE,
-            "siteNo": "0054",
-            "scnYmd": target.strftime("%Y%m%d"),
-            "rtctlScopCd": "08",
+
+    query = urlencode({
+        "playDate": target.strftime("%Y%m%d"),
+        "theaterCode": "0054",
+        "limit": "100",
+        "timeoutMs": "20000",
+    })
+    request = Request(
+        f"{PUBLIC_RELAY_BASE}?{query}",
+        headers={
+            "Accept": "application/json",
+            "User-Agent": "inven-auto-cgv-monitor/1.0",
         },
     )
+    try:
+        with urlopen(request, timeout=25) as response:
+            if getattr(response, "status", 200) != 200:
+                raise CgvCheckError(f"CGV 시간표 중계 HTTP {response.status}")
+            payload = json.load(response)
+    except CgvCheckError:
+        raise
+    except Exception as exc:
+        raise CgvCheckError(
+            f"CGV 일산 시간표 중계 조회 실패: {type(exc).__name__}: {exc}"
+        ) from exc
+
+    if not isinstance(payload, dict) or payload.get("success") is not True:
+        error = payload.get("error", {}) if isinstance(payload, dict) else {}
+        code = error.get("code", "INVALID_RESPONSE") if isinstance(error, dict) else "INVALID_RESPONSE"
+        raise CgvCheckError(f"CGV 시간표 중계가 정상 응답하지 않았습니다 ({code}).")
+
+    data = payload.get("data")
+    rows = data.get("timetable") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        raise CgvCheckError("CGV 일산 시간표 응답 형식이 변경되었습니다.")
+
     showtimes = []
     for row in rows:
-        if str(row.get("movNo") or "") != str(movie_no):
+        if not isinstance(row, dict) or str(row.get("movieCode") or "") != str(movie_no):
             continue
         try:
-            start = str(row.get("scnsrtTm") or "")
-            end = str(row.get("scnendTm") or "")
-            if len(start) != 4 or len(end) != 4:
+            start = str(row.get("startTime") or "")
+            end = str(row.get("endTime") or "")
+            if len(start) == 4 and start.isdigit():
+                start = f"{start[:2]}:{start[2:]}"
+            if len(end) == 4 and end.isdigit():
+                end = f"{end[:2]}:{end[2:]}"
+            if ":" not in start or ":" not in end:
                 raise ValueError("invalid time")
-            remaining = int(row.get("frSeatCnt") or 0)
-            capacity = int(row.get("stcnt") or 0)
+            remaining = int(row.get("remainingSeats") or 0)
+            capacity = int(row.get("totalSeats") or 0)
         except (TypeError, ValueError) as exc:
             raise CgvCheckError("CGV 일산 상영 시간표 데이터 형식이 변경되었습니다.") from exc
         showtimes.append({
             "date": target.strftime("%Y-%m-%d"),
             "date_label": target.strftime("%m/%d"),
-            "start": "{}:{}".format(start[:2], start[2:]),
-            "end": "{}:{}".format(end[:2], end[2:]),
-            "screen": str(row.get("scnsNm") or "상영관 정보 없음"),
-            "format": str(row.get("movkndDsplNm") or ""),
+            "start": start,
+            "end": end,
+            "screen": str(row.get("screenName") or row.get("screen") or "상영관명 미제공"),
+            "format": str(row.get("format") or ""),
             "remaining_seats": remaining,
             "total_seats": capacity,
-            "movie_no": str(row.get("movNo") or ""),
+            "movie_no": str(row.get("movieCode") or ""),
+            "movie_name": str(row.get("movieName") or ""),
         })
     return sorted(showtimes, key=lambda item: (item["start"], item["screen"]))
 
 
 def check_cgv() -> dict:
-    """Inspect nationwide schedules and detailed CGV Ilsan showtimes."""
-    regions = fetch_cgv_json(
-        "searchRegnList",
-        {
-            "coCd": COMPANY_CODE,
-            "movNo": MOVIE_NO,
-            "srchKwrd": "",
-        },
-    )
-    summary = summarize_regions(regions)
+    """Inspect the target movie's actual showtimes at CGV Ilsan."""
     ilsan = fetch_ilsan_showtimes(MOVIE_NO, SHOW_DATE)
     return {
-        "status": "open" if summary["is_open"] else "not_open",
+        "status": "open" if ilsan else "not_open",
         "checked_at": now_kst().strftime("%Y-%m-%d %H:%M:%S"),
+        "scope": "CGV 일산점",
         "ilsan_showtimes": ilsan,
         "show_date": SHOW_DATE,
-        **summary,
+        "schedule_count": len(ilsan),
+        "theater_count": 1 if ilsan else 0,
+        "regions": [],
+        "nationwide_checked": False,
     }
+
 
 def error_result(exc: Exception) -> dict:
     """Keep diagnostics useful without publishing raw browser/network details."""
@@ -388,18 +418,12 @@ def build_report(result: dict) -> tuple[str, str, str]:
 
     if status == "open":
         lines += [
-            f"전국 예매 등록 극장: {result.get('theater_count', 0)}곳",
-            f"지역별 등록 회차 합계: {result.get('schedule_count', 0)}",
+            "조회 범위: CGV 일산점",
+            f"일산점 해당 영화 상영 회차: {len(result.get('ilsan_showtimes', []))}회",
+            "전국 다른 지점의 예매 여부: 이 조회에서는 확인하지 않음",
             "",
-            "지역별 현황:",
+            "[CGV 일산점 {}-{}-{} 상영 시간표]".format(SHOW_DATE[:4], SHOW_DATE[4:6], SHOW_DATE[6:]),
         ]
-        for region in result.get("regions", []):
-            names = ", ".join(site["name"] for site in region["theaters"])
-            detail = f" · {names}" if names else ""
-            lines.append(
-                f"- {region['name']}: 회차 {region['schedule_count']}개{detail}"
-            )
-        lines += ["", "[CGV 일산점 {}-{}-{} 상영 시간표]".format(SHOW_DATE[:4], SHOW_DATE[4:6], SHOW_DATE[6:])]
         ilsan_rows = result.get("ilsan_showtimes", [])
         if ilsan_rows:
             for item in ilsan_rows:
@@ -412,8 +436,8 @@ def build_report(result: dict) -> tuple[str, str, str]:
         lines += ["", "CGV 예매 페이지에서 최신 좌석과 예매 상태를 확인하세요."]
     elif status == "not_open":
         lines += [
-            "현재 CGV 전국 지역별 예매 조회에서 등록된 상영 회차가 확인되지 않았습니다.",
-            "따라서 아직 예매가 열리지 않은 것으로 판정했습니다.",
+            "CGV 일산점 시간표 조회는 정상 완료했으나, 해당 영화의 상영 회차가 확인되지 않았습니다.",
+            "전국 다른 지점의 예매 여부는 이 조회만으로 판단하지 않았습니다.",
         ]
     else:
         lines += [
@@ -468,28 +492,26 @@ def build_report(result: dict) -> tuple[str, str, str]:
     # regular daily automation email. The image is the primary email content;
     # HTML is only a compact CID-image wrapper and fallback.
     if status == "open":
-        region_lines = [
-            f"{region['name']}: {region['schedule_count']}회"
-            for region in result.get("regions", [])
-        ]
         details = [
-            f"전국 상영 회차: {result.get('schedule_count', 0)}회",
-            f"등록 극장: {result.get('theater_count', 0)}곳",
-            *region_lines,
+            "조회 범위: CGV 일산점",
+            f"일산점 상영 회차: {len(result.get('ilsan_showtimes', []))}회",
+            "전국 다른 지점 예매 여부: 미확인",
             f"개봉 예정일: {RELEASE_DATE}",
             f"확인 시각: {checked_at} (한국시간)",
             *[f"일산 {x['date_label']} {x['start']}–{x['end']} · {x['screen']} · 잔여 {x['remaining_seats']}/{x['total_seats']}" for x in result.get("ilsan_showtimes", [])],
         ]
         section_status = "available"
-        summary = f"예매 가능 · {result.get('schedule_count', 0)}회 / {result.get('theater_count', 0)}개 극장"
+        summary = f"일산점 예매 가능 · {len(result.get('ilsan_showtimes', []))}회차"
     elif status == "not_open":
         details = [
-            "전국 지역별 예매 등록 회차가 확인되지 않았습니다.",
+            "일산점 시간표 조회는 정상 완료했습니다.",
+            "해당 영화의 일산점 상영 회차는 0회입니다.",
+            "전국 다른 지점 예매 여부는 미확인입니다.",
             f"개봉 예정일: {RELEASE_DATE}",
             f"확인 시각: {checked_at} (한국시간)",
         ]
         section_status = "warning"
-        summary = "현재 예매 미오픈 · 등록 회차 0회"
+        summary = "일산점 상영정보 없음 · 전국 현황 미확인"
     else:
         details = [
             f"오류 유형: {result.get('error_type', '확인 불가')}",
@@ -601,25 +623,28 @@ def append_daily_section(path: Path, result: dict) -> None:
     checked = result.get("checked_at", "확인 시각 없음")
     heading = f"### CGV 예매 현황 · {MOVIE_NAME}"
     if status == "open":
-        summary = f"예매 등록 · 전국 {result.get('schedule_count', 0)}회 / {result.get('theater_count', 0)}개 극장"
+        rows = result.get("ilsan_showtimes", [])
+        summary = f"일산점 예매 가능 · {len(rows)}회차"
         lines = [
             f"- **상태:** {summary}",
+            f"- **조회 범위:** CGV 일산점",
             f"- **조회 기준:** {checked} (한국시간)",
             f"- **조회 대상일:** {SHOW_DATE[:4]}-{SHOW_DATE[4:6]}-{SHOW_DATE[6:]}",
-            *[f"- **{r['name']}:** {r['schedule_count']}회 · " + ", ".join(s['name'] for s in r['theaters']) for r in result.get("regions", [])],
+            "- **전국 다른 지점 예매 여부:** 미확인",
         ]
-        rows = result.get("ilsan_showtimes", [])
         lines.append("- **CGV 일산점:** " + (f"{len(rows)}회 상영" if rows else "해당 날짜 상영정보 없음"))
         lines.extend(
             f"  - {x['start']}–{x['end']} · {x['screen']} · 잔여 {x['remaining_seats']}/{x['total_seats']}"
             for x in rows
         )
     elif status == "not_open":
-        summary = "전국 지역별 예매 등록 회차가 확인되지 않음"
+        summary = "일산점 상영정보 없음 · 전국 현황 미확인"
         lines = [
             f"- **상태:** {summary}",
+            "- **조회 범위:** CGV 일산점",
             f"- **조회 기준:** {checked} (한국시간)",
             f"- **조회 대상일:** {SHOW_DATE[:4]}-{SHOW_DATE[4:6]}-{SHOW_DATE[6:]}",
+            "- **전국 다른 지점 예매 여부:** 미확인",
         ]
     else:
         summary = "CGV 응답 확인 실패 · 예매 미오픈으로 간주하지 않음"
