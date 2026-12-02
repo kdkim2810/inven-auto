@@ -24,6 +24,9 @@ def main():
         "to": required("GMAIL_TO"),
         "subject": args.subject,
         "text": Path(args.text).read_text(encoding="utf-8"),
+        # Backward-compatible aliases for older deployed relay revisions.
+        "body": Path(args.text).read_text(encoding="utf-8"),
+        "textBody": Path(args.text).read_text(encoding="utf-8"),
         "html": "" if args.image_only else Path(args.html).read_text(encoding="utf-8"),
         "image_base64": base64.b64encode(image.read_bytes()).decode("ascii") if image.exists() else "",
     }
