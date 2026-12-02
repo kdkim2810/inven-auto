@@ -296,26 +296,21 @@ def fetch_cgv_json(endpoint: str, params: dict) -> list:
     return data
 
 
-def fetch_ilsan_showtimes(movie_no: str, show_date: str = SHOW_DATE) -> list[dict]:
-    """Fetch all CGV Ilsan schedules through the documented public CGV relay."""
+POPULAR_BRANCHES = [
+    {"name": "용산아이파크몰", "theater_code": "0013", "annual_visitors": "303만", "short_name": "용산"},
+    {"name": "영등포타임스퀘어", "theater_code": "0059", "annual_visitors": "139만", "short_name": "영등포"},
+    {"name": "왕십리", "theater_code": "0074", "annual_visitors": "93만", "short_name": "왕십리"},
+]
+
+
+def fetch_branch_showtimes(movie_no: str, show_date: str = SHOW_DATE, theater_code: str = "0054") -> list[dict]:
+    """Fetch one branch's timetable through the public CGV timetable relay."""
     try:
         target = datetime.strptime(show_date, "%Y%m%d").date()
     except ValueError as exc:
         raise CgvCheckError("CGV_SHOW_DATE는 YYYYMMDD 형식이어야 합니다.") from exc
-
-    query = urlencode({
-        "playDate": target.strftime("%Y%m%d"),
-        "theaterCode": "0054",
-        "limit": "100",
-        "timeoutMs": "20000",
-    })
-    request = Request(
-        f"{PUBLIC_RELAY_BASE}?{query}",
-        headers={
-            "Accept": "application/json",
-            "User-Agent": "inven-auto-cgv-monitor/1.0",
-        },
-    )
+    query = urlencode({"playDate": target.strftime("%Y%m%d"), "theaterCode": str(theater_code), "limit": "100", "timeoutMs": "20000"})
+    request = Request(f"{PUBLIC_RELAY_BASE}?{query}", headers={"Accept": "application/json", "User-Agent": "inven-auto-cgv-monitor/1.0"})
     try:
         with urlopen(request, timeout=25) as response:
             if getattr(response, "status", 200) != 200:
@@ -324,65 +319,85 @@ def fetch_ilsan_showtimes(movie_no: str, show_date: str = SHOW_DATE) -> list[dic
     except CgvCheckError:
         raise
     except Exception as exc:
-        raise CgvCheckError(
-            f"CGV 일산 시간표 중계 조회 실패: {type(exc).__name__}: {exc}"
-        ) from exc
-
+        raise CgvCheckError(f"CGV 극장({theater_code}) 시간표 조회 실패: {type(exc).__name__}: {exc}") from exc
     if not isinstance(payload, dict) or payload.get("success") is not True:
         error = payload.get("error", {}) if isinstance(payload, dict) else {}
         code = error.get("code", "INVALID_RESPONSE") if isinstance(error, dict) else "INVALID_RESPONSE"
-        raise CgvCheckError(f"CGV 시간표 중계가 정상 응답하지 않았습니다 ({code}).")
-
+        raise CgvCheckError(f"CGV 극장({theater_code}) 시간표 응답 오류 ({code}).")
     data = payload.get("data")
     rows = data.get("timetable") if isinstance(data, dict) else None
     if not isinstance(rows, list):
-        raise CgvCheckError("CGV 일산 시간표 응답 형식이 변경되었습니다.")
-
+        raise CgvCheckError(f"CGV 극장({theater_code}) 시간표 응답 형식이 변경되었습니다.")
     showtimes = []
     for row in rows:
         if not isinstance(row, dict) or str(row.get("movieCode") or "") != str(movie_no):
             continue
         try:
-            start = str(row.get("startTime") or "")
-            end = str(row.get("endTime") or "")
-            if len(start) == 4 and start.isdigit():
-                start = f"{start[:2]}:{start[2:]}"
-            if len(end) == 4 and end.isdigit():
-                end = f"{end[:2]}:{end[2:]}"
-            if ":" not in start or ":" not in end:
-                raise ValueError("invalid time")
-            remaining = int(row.get("remainingSeats") or 0)
-            capacity = int(row.get("totalSeats") or 0)
+            start, end = str(row.get("startTime") or ""), str(row.get("endTime") or "")
+            if len(start) == 4 and start.isdigit(): start = f"{start[:2]}:{start[2:]}"
+            if len(end) == 4 and end.isdigit(): end = f"{end[:2]}:{end[2:]}"
+            if ":" not in start or ":" not in end: raise ValueError("invalid time")
+            remaining, capacity = int(row.get("remainingSeats") or 0), int(row.get("totalSeats") or 0)
         except (TypeError, ValueError) as exc:
-            raise CgvCheckError("CGV 일산 상영 시간표 데이터 형식이 변경되었습니다.") from exc
+            raise CgvCheckError(f"CGV 극장({theater_code}) 시간표 데이터 형식이 변경되었습니다.") from exc
         showtimes.append({
-            "date": target.strftime("%Y-%m-%d"),
-            "date_label": target.strftime("%m/%d"),
-            "start": start,
-            "end": end,
+            "date": target.strftime("%Y-%m-%d"), "date_label": target.strftime("%m/%d"),
+            "start": start, "end": end,
             "screen": str(row.get("screenName") or row.get("screen") or "상영관명 미제공"),
-            "format": str(row.get("format") or ""),
-            "remaining_seats": remaining,
-            "total_seats": capacity,
-            "movie_no": str(row.get("movieCode") or ""),
-            "movie_name": str(row.get("movieName") or ""),
+            "format": str(row.get("format") or ""), "remaining_seats": remaining,
+            "total_seats": capacity, "movie_no": str(row.get("movieCode") or ""),
+            "movie_name": str(row.get("movieName") or ""), "theater_name": str(row.get("theaterName") or ""),
         })
     return sorted(showtimes, key=lambda item: (item["start"], item["screen"]))
 
 
+def fetch_ilsan_showtimes(movie_no: str, show_date: str = SHOW_DATE) -> list[dict]:
+    return fetch_branch_showtimes(movie_no, show_date, "0054")
+
+
+def benchmark_branch_lines(result: dict) -> list[str]:
+    branches = result.get("benchmark_branches", [])
+    if not branches: return []
+    lines = ["[참고 지점 · 2024년 연간 관객수 상위 3곳]"]
+    for branch in branches:
+        if branch.get("status") == "error": value = "조회 오류"
+        else:
+            count = len(branch.get("showtimes", []))
+            value = f"{count}회" if count else "상영정보 없음"
+        lines.append(f"- {branch.get('name', '지점')} ({branch.get('annual_visitors', '')}): {value}")
+    return lines
+
+
+def benchmark_image_summary(result: dict) -> str:
+    parts = []
+    for branch in result.get("benchmark_branches", []):
+        if branch.get("status") == "error": value = "오류"
+        else:
+            count = len(branch.get("showtimes", []))
+            value = f"{count}회" if count else "0회"
+        parts.append(f"{branch.get('short_name', branch.get('name', ''))} {value}")
+    return "참고(2024 관객 상위): " + " · ".join(parts) if parts else ""
+
+
 def check_cgv() -> dict:
-    """Inspect the target movie's actual showtimes at CGV Ilsan."""
+    """Ilsan is primary; the three high-attendance branches are comparison references."""
     ilsan = fetch_ilsan_showtimes(MOVIE_NO, SHOW_DATE)
+    benchmarks = []
+    for branch in POPULAR_BRANCHES:
+        item = dict(branch)
+        try:
+            rows = fetch_branch_showtimes(MOVIE_NO, SHOW_DATE, branch["theater_code"])
+            item.update({"status": "open" if rows else "not_open", "showtimes": rows})
+        except Exception as exc:
+            item.update({"status": "error", "showtimes": [], "error_message": str(exc) if isinstance(exc, CgvCheckError) else "조회 중 오류"})
+        benchmarks.append(item)
     return {
         "status": "open" if ilsan else "not_open",
         "checked_at": now_kst().strftime("%Y-%m-%d %H:%M:%S"),
-        "scope": "CGV 일산점",
-        "ilsan_showtimes": ilsan,
-        "show_date": SHOW_DATE,
-        "schedule_count": len(ilsan),
-        "theater_count": 1 if ilsan else 0,
-        "regions": [],
-        "nationwide_checked": False,
+        "scope": "CGV 일산점 + 참고 지점 3곳",
+        "ilsan_showtimes": ilsan, "benchmark_branches": benchmarks,
+        "show_date": SHOW_DATE, "schedule_count": len(ilsan),
+        "theater_count": 1 if ilsan else 0, "regions": [], "nationwide_checked": False,
     }
 
 
@@ -447,6 +462,9 @@ def build_report(result: dict) -> tuple[str, str, str]:
             "CGV 응답을 정상적으로 확인하지 못했으므로 직접 사이트를 확인해 주세요.",
         ]
 
+    lines.extend([""] + benchmark_branch_lines(result))
+    if result.get("benchmark_branches"):
+        lines.append("참고 지점 선정 기준: 2024년 연간 관객수 공개 순위(비공식 집계)")
     lines += [
         "",
         f"영화 상세: {MOVIE_PAGE}",
@@ -522,6 +540,9 @@ def build_report(result: dict) -> tuple[str, str, str]:
         section_status = "failure"
         summary = "CGV 응답 확인 실패 · 미오픈으로 간주하지 않음"
 
+    details.extend(benchmark_branch_lines(result))
+    if result.get("benchmark_branches"):
+        details.append("참고 지점 선정 기준: 2024년 연간 관객수 공개 순위(비공식 집계)")
     report_section = Section(
         title=f"CGV 예매 현황 · {MOVIE_NAME}",
         status=section_status,
@@ -557,64 +578,31 @@ def write_step_summary(result: dict, plain: str) -> None:
 
 def send_report(subject: str, plain: str, html_body: str, result: dict | None = None) -> None:
     Path("cgv-doomsday-mail.txt").write_text(plain, encoding="utf-8")
-    # The report itself remains a carefully rendered PNG. A tiny HTML wrapper
-    # places that PNG inline (CID) so Gmail shows the full-colour dashboard
-    # immediately when the message is opened, rather than as an attachment.
     Path("cgv-doomsday-mail.html").write_text(html_body, encoding="utf-8")
     image_path = Path("cgv-doomsday-mail.png")
     if result is not None:
         status = result.get("status")
         if status == "open":
-            details = [
-                f"전국 상영 회차: {result.get('schedule_count', 0)}회",
-                f"등록 극장: {result.get('theater_count', 0)}곳",
-                *[f"{region['name']}: {region['schedule_count']}회" for region in result.get("regions", [])],
-                f"개봉 예정일: {RELEASE_DATE}",
-                "일산점 상세 조회일: {}-{}-{}".format(SHOW_DATE[:4], SHOW_DATE[4:6], SHOW_DATE[6:]),
-                f"확인 시각: {result.get('checked_at', '확인 시각 없음')} (한국시간)",
-                *[f"일산 {x['date_label']} {x['start']}–{x['end']} · {x['screen']} · 잔여 {x['remaining_seats']}/{x['total_seats']}" for x in result.get("ilsan_showtimes", [])],
-            ]
-            summary = f"예매 가능 · {result.get('schedule_count', 0)}회 / {result.get('theater_count', 0)}개 극장"
-            section_status = "available"
+            summary = f"일산점 예매 가능 · {len(result.get('ilsan_showtimes', []))}회차"
         elif status == "not_open":
-            details = ["전국 지역별 예매 등록 회차가 확인되지 않았습니다.", f"개봉 예정일: {RELEASE_DATE}"]
-            summary, section_status = "현재 예매 미오픈 · 등록 회차 0회", "warning"
+            summary = "일산점 상영정보 없음 · 참고 지점 현황 별도 표시"
         else:
-            details = [
-                f"오류 유형: {result.get('error_type', '확인 불가')}",
-                f"확인된 내용: {result.get('error_message', '상세 원인 확인 필요')}",
-                "예매 미오픈으로 판정하지 않았습니다.",
-            ]
-            summary, section_status = "CGV 응답 확인 실패 · 미오픈으로 간주하지 않음", "failure"
+            summary = "CGV 일산 조회 오류 · 예매 미오픈으로 간주하지 않음"
         render_cgv_png(
-            output=image_path,
-            movie_name=MOVIE_NAME,
-            status=status,
+            output=image_path, movie_name=MOVIE_NAME, status=status,
             show_date_label="{}년 {}월 {}일".format(SHOW_DATE[:4], SHOW_DATE[4:6], SHOW_DATE[6:]),
             checked_at=result.get("checked_at", "확인 시각 없음") + " KST",
             showtimes=result.get("ilsan_showtimes", []),
-            nationwide_summary=summary,
+            nationwide_summary=benchmark_image_summary(result) or "일산점 시간표 우선 표시",
             message=summary,
         )
-
-    # Prefer the repository's deployed Apps Script relay when configured.
-    # --image-only makes the relay send text/plain + PNG attachment with no HTML.
     sender = "gmail_relay_send.py" if (
-        os.getenv("GMAIL_RELAY_URL", "").strip()
-        and os.getenv("GMAIL_RELAY_TOKEN", "").strip()
+        os.getenv("GMAIL_RELAY_URL", "").strip() and os.getenv("GMAIL_RELAY_TOKEN", "").strip()
     ) else "gmail_send.py"
-
     subprocess.run(
-        [
-            sys.executable,
-            sender,
-            "--text", "cgv-doomsday-mail.txt",
-            "--image", image_path,
-            "--html", "cgv-doomsday-mail.html",
-            "--subject", subject,
-        ],
-        check=True,
-        timeout=120,
+        [sys.executable, sender, "--text", "cgv-doomsday-mail.txt", "--image", image_path,
+         "--html", "cgv-doomsday-mail.html", "--subject", subject],
+        check=True, timeout=120,
     )
 
 
@@ -654,6 +642,9 @@ def append_daily_section(path: Path, result: dict) -> None:
             f"- **오류 내용:** {result.get('error_message', '상세 원인 확인 필요')}",
             f"- **조회 기준:** {checked} (한국시간)",
         ]
+    lines.extend(benchmark_branch_lines(result))
+    if result.get("benchmark_branches"):
+        lines.append("- 참고 지점 선정 기준: 2024년 연간 관객수 공개 순위(비공식 집계)")
     lines += [f"- [CGV 영화 상세]({MOVIE_PAGE}) · [CGV 예매 페이지]({BOOKING_PAGE})"]
     with path.open("a", encoding="utf-8") as stream:
                 stream.write("\n\n" + heading + "\n\n" + "\n".join(lines) + "\n")
