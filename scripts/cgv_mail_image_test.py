@@ -1,4 +1,5 @@
 from pathlib import Path
+import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -59,7 +60,7 @@ subprocess.run(
         "--text", "cgv-ilsan-test.txt",
         "--image", str(image),
         "--image-only",
-        "--subject", "[CGV 일산점] 슬픈 열대 예매 가능 · 12월 3일 상영시간표 이미지 테스트",
+        "--subject", "[CGV 일산점] 폭설 예매 가능 · 12월 3일 상영시간표 이미지 테스트",
     ],
     check=True,
 )
