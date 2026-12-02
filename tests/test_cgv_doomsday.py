@@ -155,7 +155,7 @@ class CgvDoomsdayTests(unittest.TestCase):
         self.assertEqual(result[0]["remaining_seats"], 61)
         self.assertEqual(result[0]["total_seats"], 64)
         self.assertEqual(fetch.call_count, 1)
-        self.assertEqual(fetch.call_args.args[0], "searchSchByMov")
+        self.assertEqual(fetch.call_args.args[0], "searchMovScnInfo")
         self.assertEqual(fetch.call_args.args[1]["scnYmd"], "20261203")
 
     @patch("cgv_doomsday._fetch_with_node")
