@@ -22,9 +22,12 @@ RED_BG = "#642B32"
 
 
 def _font(size: int, bold: bool = False):
+    local = Path(__file__).resolve().parent / ".cache" / "report-fonts"
     candidates = [
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc" if bold else "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf" if bold else "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+        local / ("NotoSansCJK-Bold.ttc" if bold else "NotoSansCJK-Regular.ttc"),
+        local / ("NanumGothicBold.ttf" if bold else "NanumGothic.ttf"),
+        Path("/usr/share/fonts/opentype/noto") / ("NotoSansCJK-Bold.ttc" if bold else "NotoSansCJK-Regular.ttc"),
+        Path("/usr/share/fonts/truetype/nanum") / ("NanumGothicBold.ttf" if bold else "NanumGothic.ttf"),
     ]
     for candidate in candidates:
         if Path(candidate).exists():
