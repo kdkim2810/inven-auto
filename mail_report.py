@@ -108,11 +108,18 @@ def parse_report(markdown: str):
                 "이번 자동화 획득 경험치:", "오늘 로그인·마블 누적:",
                 "최근 3일 일평균:", "일평균 경험치:", "레벨업 예상:",
             ))
-            activity_details = values(lines, (
-                "로그인:", "출석:", "마블:", "주사위:", "순보상:",
-                "포인트 변동:", "처리 내용:", "보상 쪽지:",
-                "이니 정산:", "오늘 합계:",
-            ))
+            # Read-only connection checks intentionally do not collect rewards,
+            # spend currency, or mark notes as read. Do not display zero-filled
+            # settlement defaults as if they were real daily totals.
+            check_mode = "점검 모드" in text or "연결 검사 성공" in title
+            activity_labels = (
+                ("로그인:", "출석:", "마블:", "보상 쪽지:")
+                if check_mode else
+                ("로그인:", "출석:", "마블:", "주사위:", "순보상:",
+                 "포인트 변동:", "처리 내용:", "보상 쪽지:",
+                 "이니 정산:", "오늘 합계:")
+            )
+            activity_details = values(lines, activity_labels)
             details = exp_details + [x for x in activity_details if x not in exp_details]
             details += [x for x in clean if "시간 초과" in x and x not in details]
         elif "백업" in title or "wow" in title.lower():
@@ -162,7 +169,10 @@ def parse_report(markdown: str):
             else:
                 status = "pending"
             summary = next((x for x in clean if "상태:" in x or "클라우드 원본" in x), "필터 업데이트 상태")
-            details = values(lines, ("원본 버전", "업데이트 확인 시각", "버전 비교", "실제 변경 파일", "규칙 변경", "변경 판정", "PC 적용", "PC 검증", "실제 교체 파일", "다음 확인"))
+            if status == "paused":
+                details = values(lines, ("시즌 종료", "기존 PC 필터", "재개 방법:"))
+            else:
+                details = values(lines, ("원본 버전", "업데이트 확인 시각", "버전 비교", "실제 변경 파일", "규칙 변경", "변경 판정", "PC 적용", "PC 검증", "실제 교체 파일", "다음 확인"))
         else:
             status = "warning" if any(x in text for x in ("확인 필요", "실패", "오류")) else "success"
             summary = clean[0] if clean else "결과 확인"
