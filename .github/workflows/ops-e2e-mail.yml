@@ -85,6 +85,9 @@ jobs:
         continue-on-error: true
         run: python cgv-monitor/cgv_doomsday.py --append-to notification-report.md
 
+      - name: Verify improved daily-report parsing
+        run: python -m unittest discover -s tests -p test_mail_report.py -v
+
       - name: Render the complete daily-report image and HTML
         id: render
         env:
@@ -101,7 +104,17 @@ jobs:
           missing = [name for name in required if name not in report]
           if missing:
               raise SystemExit(f"Missing report sections: {missing}")
+          from mail_report import parse_report
+          sections, _ = parse_report(report)
+          inven = next(section for section in sections if "인벤" in section.title)
+          poe = next(section for section in sections if "POE" in section.title or "필터" in section.title)
+          if any("주사위: 무료 0회" in item or "오늘 합계:" in item for item in inven.details):
+              raise SystemExit("Read-only check report contains misleading zero-filled reward totals")
+          if not any("시즌 종료" in item for item in poe.details) or not any("재개 방법:" in item for item in poe.details):
+              raise SystemExit("PoE paused card is missing its reason or resume instruction")
           print("REPORT_IMAGE_VALID")
+          print("READ_ONLY_REWARD_DEFAULTS_FILTERED")
+          print("POE_PAUSE_AND_RESUME_DETAILS_PRESENT")
           print("REPORT_SECTIONS_PRESENT")
           print("PNG_BYTES", Path("mail-preview/daily-report.png").stat().st_size)
           print("PNG_SIZE", image.size)
@@ -120,7 +133,7 @@ jobs:
             --text mail-preview/daily-report.txt \
             --html mail-preview/daily-report.html \
             --image mail-preview/daily-report.png \
-            --subject "[실운영 점검 E2E] 인벤 · WoW · PoE · CGV 통합 보고서"
+            --subject "[실운영 점검 E2E 개선본] 인벤 · WoW · PoE · CGV 통합 보고서"
 
       - name: Upload exact report image used in the email
         if: always()
