@@ -245,16 +245,16 @@ class CgvDoomsdayTests(unittest.TestCase):
         result = {
             "status": "not_open", "checked_at": "2026-12-02 22:00:00", "ilsan_showtimes": [],
             "benchmark_branches": [
-                {"name": "용산아이파크몰", "annual_visitors": "303만", "status": "open", "showtimes": [{"start": "19:00"}]},
-                {"name": "영등포타임스퀘어", "annual_visitors": "139만", "status": "not_open", "showtimes": []},
-                {"name": "왕십리", "annual_visitors": "93만", "status": "error", "showtimes": []},
+                {"name": "용산아이파크몰", "annual_visitors": "1위 · 303만명", "status": "open", "showtimes": [{"start": "19:00"}]},
+                {"name": "영등포타임스퀘어", "annual_visitors": "2위 · 139만명", "status": "not_open", "showtimes": []},
+                {"name": "왕십리", "annual_visitors": "3위 · 93만명", "status": "error", "showtimes": []},
             ],
         }
         _, plain, _ = build_report(result)
         self.assertIn("CGV 일산점", plain)
-        self.assertIn("용산아이파크몰 (303만): 1회", plain)
-        self.assertIn("영등포타임스퀘어 (139만): 상영정보 없음", plain)
-        self.assertIn("왕십리 (93만): 조회 오류", plain)
+        self.assertIn("용산아이파크몰 (1위 · 303만명): 1회", plain)
+        self.assertIn("영등포타임스퀘어 (2위 · 139만명): 상영정보 없음", plain)
+        self.assertIn("왕십리 (3위 · 93만명): 조회 오류", plain)
 
     def test_open_report_includes_ilsan_times_and_booking_available_wording(self):
         item = {
