@@ -36,11 +36,19 @@ render_cgv_png(
 
 text_path = Path("cgv-ilsan-20261203-layout-test.txt")
 text_path.write_text(
-    "CGV 메일 디자인 및 첨부 발송 테스트\n"
-    "영화: 폭설\n극장: CGV 일산점\n조회 대상일: 2026-12-03\n"
-    "첨부 PNG는 정렬·가독성 및 PNG 첨부 발송 경로를 확인하기 위한 저장 데이터입니다.\n"
-    "실시간 CGV 예매/잔여석 데이터로 사용하지 마세요.\n"
-    "이 메일은 HTML 없이 일반 텍스트 본문과 PNG 파일 첨부로 발송했습니다.\n",
+    "CGV 메일 디자인 및 본문 이미지 표시 테스트\\n"
+    "영화: 폭설\\n극장: CGV 일산점\\n조회 대상일: 2026-12-03\\n"
+    "아래 보고서 이미지는 디자인 검증용 저장 데이터이며 실시간 좌석 현황이 아닙니다.\\n",
+    encoding="utf-8",
+)
+html_path = Path("cgv-ilsan-20261203-layout-test.html")
+html_path.write_text(
+    "<!doctype html><html lang='ko'><body style='margin:0;padding:16px 10px;background:#101722;color:#F3F6FA;font-family:Arial,sans-serif'>"
+    "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='background:#101722'><tr><td align='center'>"
+    "<table role='presentation' width='760' cellpadding='0' cellspacing='0' style='width:100%;max-width:760px'>"
+    "<tr><td><img src='cid:daily-report' alt='CGV 예매 현황 리포트' width='760' style='display:block;width:100%;max-width:760px;height:auto;border:0'></td></tr>"
+    "<tr><td style='padding:12px 4px;color:#A9B9CC;font-size:13px'>이미지가 표시되지 않으면 메일 앱에서 이미지 표시를 허용해 주세요.</td></tr>"
+    "</table></td></tr></table></body></html>",
     encoding="utf-8",
 )
 
@@ -55,8 +63,8 @@ subprocess.run(
         sender,
         "--text", str(text_path),
         "--image", str(image),
-        "--image-only",
-        "--subject", "[CGV 디자인 테스트] 폭설 · 일산점 PNG 정렬 및 첨부 검증",
+        "--html", str(html_path),
+        "--subject", "[CGV 본문 이미지 테스트] 폭설 · 일산점 컬러 리포트",
     ],
     check=True,
     timeout=120,
