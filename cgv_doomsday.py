@@ -297,9 +297,9 @@ def fetch_cgv_json(endpoint: str, params: dict) -> list:
 
 
 POPULAR_BRANCHES = [
-    {"name": "용산아이파크몰", "theater_code": "0013", "annual_visitors": "303만", "short_name": "용산"},
-    {"name": "영등포타임스퀘어", "theater_code": "0059", "annual_visitors": "139만", "short_name": "영등포"},
-    {"name": "왕십리", "theater_code": "0074", "annual_visitors": "93만", "short_name": "왕십리"},
+    {"name": "용산아이파크몰", "theater_code": "0013", "annual_visitors": "1위 · 303만명", "short_name": "용산"},
+    {"name": "영등포타임스퀘어", "theater_code": "0059", "annual_visitors": "2위 · 139만명", "short_name": "영등포"},
+    {"name": "왕십리", "theater_code": "0074", "annual_visitors": "3위 · 93만명", "short_name": "왕십리"},
 ]
 
 
