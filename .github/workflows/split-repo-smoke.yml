@@ -8,6 +8,7 @@ permissions:
 jobs:
   checkout-and-test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -38,8 +39,19 @@ jobs:
       - name: Install Korean fonts for CGV report tests
         if: matrix.path == 'cgv-monitor'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y fonts-nanum fonts-noto-cjk
+          if ! apt-cache show fonts-nanum 2>/dev/null | grep -q '^Package: fonts-nanum
+      - name: Run repository tests
+        working-directory: ${{ matrix.path }}
+        run: python -m unittest discover -s tests -v
+ || \
+             ! apt-cache show fonts-noto-cjk 2>/dev/null | grep -q '^Package: fonts-noto-cjk
+      - name: Run repository tests
+        working-directory: ${{ matrix.path }}
+        run: python -m unittest discover -s tests -v
+; then
+            sudo apt-get update
+          fi
+          sudo apt-get install -y --no-install-recommends fonts-nanum fonts-noto-cjk
       - name: Run repository tests
         working-directory: ${{ matrix.path }}
         run: python -m unittest discover -s tests -v
