@@ -82,32 +82,93 @@ def summarize_regions(regions: list[dict]) -> dict:
     }
 
 
-def fetch_cgv_json(page, endpoint: str, params: dict) -> list:
-    """Call CGV's public read-only endpoint from the normal Chromium page context."""
+def fetch_cgv_json(endpoint: str, params: dict) -> list:
+    """Call CGV's public read-only API using Node's native undici fetch."""
     query = urlencode(params)
     url = f"{API_BASE}/{endpoint}?{query}"
-    result = page.evaluate(
-        """async (url) => {
-          const response = await fetch(url, {
-            method: "GET",
-            credentials: "include",
-            headers: { "Accept": "application/json, text/plain, */*" }
-          });
-          const raw = await response.text();
-          let body;
-          try { body = JSON.parse(raw); }
-          catch (_) {
-            return { httpStatus: response.status, invalidJson: true };
-          }
-          return { httpStatus: response.status, body };
-        }""",
-        url,
+    node_script = r"""
+const url = process.argv[1];
+const ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36";
+const cookies = new Map();
+function absorb(response) {
+  for (const item of response.headers.getSetCookie()) {
+    const pair = item.split(";", 1)[0];
+    const i = pair.indexOf("=");
+    if (i > 0) cookies.set(pair.slice(0, i), pair.slice(i + 1));
+  }
+}
+async function main() {
+  try {
+    const home = await fetch("https://cgv.co.kr/", {
+      headers: {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "accept-language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
+        "user-agent": ua
+      },
+      signal: AbortSignal.timeout(15000)
+    });
+    absorb(home);
+    await home.arrayBuffer();
+  } catch (_) {}
+  let last = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const headers = {
+      "accept": "application/json",
+      "accept-language": "ko-KR",
+      "cache-control": "no-cache",
+      "pragma": "no-cache",
+      "referer": "https://cgv.co.kr/cnm/movieBook/movie",
+      "sec-fetch-dest": "empty",
+      "sec-fetch-mode": "cors",
+      "sec-fetch-site": "same-origin",
+      "user-agent": ua
+    };
+    if (cookies.size) headers.cookie = [...cookies].map(([k,v]) => k + "=" + v).join("; ");
+    try {
+      const response = await fetch(url, {
+        headers,
+        redirect: "follow",
+        signal: AbortSignal.timeout(15000)
+      });
+      absorb(response);
+      const raw = await response.text();
+      let body = null;
+      try { body = JSON.parse(raw); } catch (_) {}
+      last = { httpStatus: response.status, body, preview: raw.slice(0, 300) };
+      if (response.ok) break;
+      if (response.status !== 403) break;
+      cookies.clear();
+      await new Promise(resolve => setTimeout(resolve, 400 * (attempt + 1)));
+    } catch (error) {
+      last = { error: String(error) };
+    }
+  }
+  process.stdout.write(JSON.stringify(last));
+}
+main().catch(error => {
+  process.stdout.write(JSON.stringify({ error: String(error) }));
+  process.exitCode = 1;
+});
+"""
+    completed = subprocess.run(
+        ["node", "-e", node_script, url],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
     )
+    if completed.returncode != 0 and not completed.stdout.strip():
+        raise CgvCheckError("Node.js CGV 조회 실행 실패: " + completed.stderr[-500:])
+    try:
+        result = __import__("json").loads(completed.stdout)
+    except Exception as exc:
+        raise CgvCheckError("CGV Node.js 조회 응답을 해석할 수 없습니다.") from exc
 
     if not isinstance(result, dict):
         raise CgvCheckError("CGV 응답을 읽지 못했습니다.")
     if result.get("httpStatus") != 200:
-        raise CgvCheckError(f"CGV 예매 조회 HTTP 오류 ({result.get('httpStatus')}).")
+        detail = result.get("httpStatus", result.get("error", "응답 없음"))
+        raise CgvCheckError(f"CGV 예매 조회 HTTP 오류 ({detail}).")
     body = result.get("body")
     if not isinstance(body, dict):
         raise CgvCheckError("CGV 응답이 JSON 형식이 아닙니다.")
@@ -121,41 +182,21 @@ def fetch_cgv_json(page, endpoint: str, params: dict) -> list:
 
 
 def check_cgv() -> dict:
-    """Open the official booking page and inspect nationwide movie schedules."""
-    from playwright.sync_api import sync_playwright
-
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
-        try:
-            context = browser.new_context(
-                locale="ko-KR",
-                timezone_id="Asia/Seoul",
-            )
-            page = context.new_page()
-            page.goto(
-                BOOKING_PAGE,
-                wait_until="domcontentloaded",
-                timeout=60000,
-            )
-            page.wait_for_timeout(1000)
-
-            regions = fetch_cgv_json(
-                page,
-                "searchRegnList",
-                {
-                    "coCd": COMPANY_CODE,
-                    "movNo": MOVIE_NO,
-                    "srchKwrd": "",
-                },
-            )
-            summary = summarize_regions(regions)
-            return {
-                "status": "open" if summary["is_open"] else "not_open",
-                "checked_at": now_kst().strftime("%Y-%m-%d %H:%M:%S"),
-                **summary,
-            }
-        finally:
-            browser.close()
+    """Inspect nationwide movie schedules through CGV's read-only API."""
+    regions = fetch_cgv_json(
+        "searchRegnList",
+        {
+            "coCd": COMPANY_CODE,
+            "movNo": MOVIE_NO,
+            "srchKwrd": "",
+        },
+    )
+    summary = summarize_regions(regions)
+    return {
+        "status": "open" if summary["is_open"] else "not_open",
+        "checked_at": now_kst().strftime("%Y-%m-%d %H:%M:%S"),
+        **summary,
+    }
 
 
 def error_result(exc: Exception) -> dict:
@@ -178,7 +219,7 @@ def build_report(result: dict) -> tuple[str, str, str]:
         "error": "조회 오류",
     }
     label = labels.get(status, "결과 확인 필요")
-    subject = f"[CGV 둠스데이] {label} | {checked_at}"
+    subject = f"[CGV {MOVIE_NAME}] {label} | {checked_at}"
 
     lines = [
         f"[CGV] {MOVIE_NAME} 예매 현황",
