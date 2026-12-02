@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlencode
@@ -304,51 +305,91 @@ POPULAR_BRANCHES = [
 
 
 def fetch_branch_showtimes(movie_no: str, show_date: str = SHOW_DATE, theater_code: str = "0054") -> list[dict]:
-    """Fetch one branch's timetable through the public CGV timetable relay."""
+    """Fetch a branch timetable with bounded retries for transient relay failures."""
     try:
         target = datetime.strptime(show_date, "%Y%m%d").date()
     except ValueError as exc:
         raise CgvCheckError("CGV_SHOW_DATE는 YYYYMMDD 형식이어야 합니다.") from exc
-    query = urlencode({"playDate": target.strftime("%Y%m%d"), "theaterCode": str(theater_code), "limit": "100", "timeoutMs": "20000"})
-    request = Request(f"{PUBLIC_RELAY_BASE}?{query}", headers={"Accept": "application/json", "User-Agent": "inven-auto-cgv-monitor/1.0"})
-    try:
-        with urlopen(request, timeout=25) as response:
-            if getattr(response, "status", 200) != 200:
-                raise CgvCheckError(f"CGV 시간표 중계 HTTP {response.status}")
-            payload = json.load(response)
-    except CgvCheckError:
-        raise
-    except Exception as exc:
-        raise CgvCheckError(f"CGV 극장({theater_code}) 시간표 조회 실패: {type(exc).__name__}: {exc}") from exc
-    if not isinstance(payload, dict) or payload.get("success") is not True:
-        error = payload.get("error", {}) if isinstance(payload, dict) else {}
-        code = error.get("code", "INVALID_RESPONSE") if isinstance(error, dict) else "INVALID_RESPONSE"
-        raise CgvCheckError(f"CGV 극장({theater_code}) 시간표 응답 오류 ({code}).")
-    data = payload.get("data")
-    rows = data.get("timetable") if isinstance(data, dict) else None
-    if not isinstance(rows, list):
-        raise CgvCheckError(f"CGV 극장({theater_code}) 시간표 응답 형식이 변경되었습니다.")
-    showtimes = []
-    for row in rows:
-        if not isinstance(row, dict) or str(row.get("movieCode") or "") != str(movie_no):
-            continue
+
+    query = urlencode({
+        "playDate": target.strftime("%Y%m%d"),
+        "theaterCode": str(theater_code),
+        "limit": "100",
+        "timeoutMs": "20000",
+    })
+    request = Request(
+        f"{PUBLIC_RELAY_BASE}?{query}",
+        headers={"Accept": "application/json", "User-Agent": "inven-auto-cgv-monitor/1.0"},
+    )
+    retry_delays = (0, 2, 5)
+    last_error = None
+
+    for attempt, delay in enumerate(retry_delays, start=1):
+        if delay:
+            time.sleep(delay)
         try:
-            start, end = str(row.get("startTime") or ""), str(row.get("endTime") or "")
-            if len(start) == 4 and start.isdigit(): start = f"{start[:2]}:{start[2:]}"
-            if len(end) == 4 and end.isdigit(): end = f"{end[:2]}:{end[2:]}"
-            if ":" not in start or ":" not in end: raise ValueError("invalid time")
-            remaining, capacity = int(row.get("remainingSeats") or 0), int(row.get("totalSeats") or 0)
-        except (TypeError, ValueError) as exc:
-            raise CgvCheckError(f"CGV 극장({theater_code}) 시간표 데이터 형식이 변경되었습니다.") from exc
-        showtimes.append({
-            "date": target.strftime("%Y-%m-%d"), "date_label": target.strftime("%m/%d"),
-            "start": start, "end": end,
-            "screen": str(row.get("screenName") or row.get("screen") or "상영관명 미제공"),
-            "format": str(row.get("format") or ""), "remaining_seats": remaining,
-            "total_seats": capacity, "movie_no": str(row.get("movieCode") or ""),
-            "movie_name": str(row.get("movieName") or ""), "theater_name": str(row.get("theaterName") or ""),
-        })
-    return sorted(showtimes, key=lambda item: (item["start"], item["screen"]))
+            with urlopen(request, timeout=25) as response:
+                if getattr(response, "status", 200) != 200:
+                    raise CgvCheckError(f"CGV 시간표 중계 HTTP {response.status}")
+                payload = json.load(response)
+
+            if not isinstance(payload, dict) or payload.get("success") is not True:
+                error = payload.get("error", {}) if isinstance(payload, dict) else {}
+                code = error.get("code", "INVALID_RESPONSE") if isinstance(error, dict) else "INVALID_RESPONSE"
+                raise CgvCheckError(f"CGV 극장({theater_code}) 시간표 응답 오류 ({code}).")
+
+            data = payload.get("data")
+            rows = data.get("timetable") if isinstance(data, dict) else None
+            if not isinstance(rows, list):
+                raise CgvCheckError(f"CGV 극장({theater_code}) 시간표 응답 형식이 변경되었습니다.")
+
+            showtimes = []
+            for row in rows:
+                if not isinstance(row, dict) or str(row.get("movieCode") or "") != str(movie_no):
+                    continue
+                try:
+                    start, end = str(row.get("startTime") or ""), str(row.get("endTime") or "")
+                    if len(start) == 4 and start.isdigit():
+                        start = f"{start[:2]}:{start[2:]}"
+                    if len(end) == 4 and end.isdigit():
+                        end = f"{end[:2]}:{end[2:]}"
+                    if ":" not in start or ":" not in end:
+                        raise ValueError("invalid time")
+                    remaining = int(row.get("remainingSeats") or 0)
+                    capacity = int(row.get("totalSeats") or 0)
+                except (TypeError, ValueError) as exc:
+                    raise CgvCheckError(
+                        f"CGV 극장({theater_code}) 시간표 데이터 형식이 변경되었습니다."
+                    ) from exc
+                showtimes.append({
+                    "date": target.strftime("%Y-%m-%d"),
+                    "date_label": target.strftime("%m/%d"),
+                    "start": start,
+                    "end": end,
+                    "screen": str(row.get("screenName") or row.get("screen") or "상영관명 미제공"),
+                    "format": str(row.get("format") or ""),
+                    "remaining_seats": remaining,
+                    "total_seats": capacity,
+                    "movie_no": str(row.get("movieCode") or ""),
+                    "movie_name": str(row.get("movieName") or ""),
+                    "theater_name": str(row.get("theaterName") or ""),
+                })
+            return sorted(showtimes, key=lambda item: (item["start"], item["screen"]))
+        except Exception as exc:
+            last_error = exc
+            print(
+                f"CGV timetable retry {attempt}/{len(retry_delays)} "
+                f"(theater={theater_code}): {type(exc).__name__}: {exc}"
+            )
+
+    if isinstance(last_error, CgvCheckError):
+        raise CgvCheckError(
+            f"CGV 극장({theater_code}) 시간표 조회가 3회 모두 실패했습니다: {last_error}"
+        ) from last_error
+    raise CgvCheckError(
+        f"CGV 극장({theater_code}) 시간표 조회가 3회 모두 실패했습니다: "
+        f"{type(last_error).__name__}: {last_error}"
+    ) from last_error
 
 
 def fetch_ilsan_showtimes(movie_no: str, show_date: str = SHOW_DATE) -> list[dict]:
