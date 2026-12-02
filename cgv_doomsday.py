@@ -232,14 +232,19 @@ def _fetch_with_node(url: str) -> dict:
 def fetch_cgv_json(endpoint: str, params: dict) -> list:
     """Call CGV's public read-only API using Node's native TLS/HTTP transport."""
     query = urlencode(params)
-    url = f"{API_BASE}/{endpoint}?{query}"
+    if endpoint == "searchRegnList":
+        url = f"https://api.cgv.co.kr/cnm/atkt/{endpoint}?{query}"
+    elif endpoint == "searchMovScnInfo":
+        url = f"{API_BASE}/{endpoint}?{query}"
+    else:
+        url = f"{API_BASE}/{endpoint}?{query}"
 
     try:
-        result = _fetch_with_curl_cffi(url)
-    except Exception as curl_exc:
-        print(f"CGV curl_cffi transport failed: {type(curl_exc).__name__}: {curl_exc}")
+        result = _fetch_with_node(url)
+    except Exception as node_exc:
+        print(f"CGV signed Node transport failed: {type(node_exc).__name__}: {node_exc}")
         try:
-            result = _fetch_with_node(url)
+            result = _fetch_with_curl_cffi(url)
         except Exception as exc:
             result = {"error": f"{type(exc).__name__}: {exc}"}
 
