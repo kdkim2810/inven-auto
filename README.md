@@ -85,6 +85,22 @@ GitHub Actions → Inven daily check-in → Run workflow:
 
 `daily_schedule.py`가 오전 8시 회차, 한 시간 간격 재시도, 초기·복구 알림을 관리합니다. 기존 cron-job.org 인증이나 계정 Secrets는 변경하지 않았습니다. 시간대는 Asia/Seoul이며 GitHub 예약 지연에 따라 재시도 시작 시각이 늦어질 수 있습니다.
 
+
+## 기능별 저장소 분리
+
+기능 코드는 아래 저장소에서 관리하고, `inven-auto`는 중앙 인증·통합 보고서 담당으로 유지합니다.
+
+| 저장소 | 담당 |
+|---|---|
+| [inven-auto](https://github.com/kdkim2810/inven-auto) | 인벤 출석·마블, 중앙 Secret 관리, 일일 통합 보고서 생성·발송 |
+| [wow-auto](https://github.com/kdkim2810/wow-auto) | WoW 인벤 알리미, 토큰 모니터, WoW 백업 보고 |
+| [cgv-monitor](https://github.com/kdkim2810/cgv-monitor) | CGV 상영 시간표 조회 및 전용 메일 |
+| [poe-auto](https://github.com/kdkim2810/poe-auto) | PoE 필터 다운로드·검증·Drive 전달 |
+
+각 기능 저장소에는 코드와 회귀 테스트를 두고, Secret은 중앙 저장소에만 보관하는 구조입니다. 중앙 실행기는 필요한 기능 저장소를 체크아웃해 실행하며 기존 통합 보고서 렌더링과 메일 발송을 담당합니다.
+
+현재 새 저장소의 코드 이관과 독립 회귀 테스트를 진행했습니다. 실제 중앙 실행 전환 및 cron-job.org 주소 변경은 중앙 저장소의 저장소 접근 토큰과 기존 기능 Secret의 중앙 등록을 확인한 뒤 수행합니다. 전환 검증 전에는 기존 예약과 실행 경로를 유지합니다.
+
 ## CGV 어벤져스-둠스데이 예매 모니터링
 
 - 대상: CGV 일산점 + 참고 지점(용산아이파크몰·영등포타임스퀘어·왕십리) / 어벤져스-둠스데이 (영화 ID 30001943)
