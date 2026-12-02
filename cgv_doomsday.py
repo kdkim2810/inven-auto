@@ -1,4 +1,4 @@
-"""Read-only nationwide CGV movie booking monitor using browser-compatible transport."""
+"""CGV Ilsan movie booking monitor using a public timetable relay."""
 from __future__ import annotations
 
 import argparse
