@@ -5,7 +5,7 @@ import html
 import os
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
@@ -183,8 +183,49 @@ main().catch(error => {
     return data
 
 
+def fetch_ilsan_showtimes(movie_no: str, days: int = 7) -> list[dict]:
+    """Fetch up to seven days of showtimes for the selected movie at CGV Ilsan."""
+    today = now_kst().date()
+    showtimes = []
+    for offset in range(days):
+        target = today + timedelta(days=offset)
+        rows = fetch_cgv_json(
+            "searchMovScnInfo",
+            {
+                "coCd": COMPANY_CODE,
+                "siteNo": "0054",
+                "scnYmd": target.strftime("%Y%m%d"),
+                "rtctlScopCd": "08",
+            },
+        )
+        for row in rows:
+            if str(row.get("movNo") or "") != str(movie_no):
+                continue
+            try:
+                start = str(row.get("scnsrtTm") or "")
+                end = str(row.get("scnendTm") or "")
+                if len(start) != 4 or len(end) != 4:
+                    raise ValueError("invalid time")
+                remaining = int(row.get("frSeatCnt") or 0)
+                capacity = int(row.get("stcnt") or 0)
+            except (TypeError, ValueError) as exc:
+                raise CgvCheckError("CGV 일산 상영 시간표 데이터 형식이 변경되었습니다.") from exc
+            showtimes.append({
+                "date": target.strftime("%Y-%m-%d"),
+                "date_label": target.strftime("%m/%d"),
+                "start": f"{start[:2]}:{start[2:]}",
+                "end": f"{end[:2]}:{end[2:]}",
+                "screen": str(row.get("scnsNm") or "상영관 정보 없음"),
+                "format": str(row.get("movkndDsplNm") or ""),
+                "remaining_seats": remaining,
+                "total_seats": capacity,
+                "movie_no": str(row.get("movNo") or ""),
+            })
+    return sorted(showtimes, key=lambda item: (item["date"], item["start"], item["screen"]))
+
+
 def check_cgv() -> dict:
-    """Inspect nationwide movie schedules through CGV's read-only API."""
+    """Inspect nationwide schedules and detailed CGV Ilsan showtimes."""
     regions = fetch_cgv_json(
         "searchRegnList",
         {
@@ -194,12 +235,13 @@ def check_cgv() -> dict:
         },
     )
     summary = summarize_regions(regions)
+    ilsan = fetch_ilsan_showtimes(MOVIE_NO, days=7)
     return {
         "status": "open" if summary["is_open"] else "not_open",
         "checked_at": now_kst().strftime("%Y-%m-%d %H:%M:%S"),
+        "ilsan_showtimes": ilsan,
         **summary,
     }
-
 
 def error_result(exc: Exception) -> dict:
     """Keep diagnostics useful without publishing raw browser/network details."""
@@ -216,7 +258,7 @@ def build_report(result: dict) -> tuple[str, str, str]:
     checked_at = result.get("checked_at", "확인 시각 없음")
     status = result.get("status")
     labels = {
-        "open": "예매 오픈 확인",
+        "open": "예매 가능",
         "not_open": "예매 미오픈",
         "error": "조회 오류",
     }
@@ -314,8 +356,8 @@ def build_report(result: dict) -> tuple[str, str, str]:
             f"개봉 예정일: {RELEASE_DATE}",
             f"확인 시각: {checked_at} (한국시간)",
         ]
-        section_status = "success"
-        summary = f"예매 오픈 확인 · {result.get('schedule_count', 0)}회 / {result.get('theater_count', 0)}개 극장"
+        section_status = "available"
+        summary = f"예매 가능 · {result.get('schedule_count', 0)}회 / {result.get('theater_count', 0)}개 극장"
     elif status == "not_open":
         details = [
             "전국 지역별 예매 등록 회차가 확인되지 않았습니다.",
