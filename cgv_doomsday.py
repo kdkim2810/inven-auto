@@ -286,7 +286,17 @@ def build_report(result: dict) -> tuple[str, str, str]:
             lines.append(
                 f"- {region['name']}: 회차 {region['schedule_count']}개{detail}"
             )
-        lines += ["", "CGV 예매 페이지에서 극장과 상영 시간을 확인하세요."]
+        lines += ["", "[CGV 일산점 상영 시간표]"]
+        ilsan_rows = result.get("ilsan_showtimes", [])
+        if ilsan_rows:
+            for item in ilsan_rows:
+                lines.append(
+                    f"- {item['date_label']} {item['start']}–{item['end']} · {item['screen']} · "
+                    f"잔여 {item['remaining_seats']}/{item['total_seats']}"
+                )
+        else:
+            lines.append("- 향후 7일 내 해당 영화의 일산점 상영 회차가 없습니다.")
+        lines += ["", "CGV 예매 페이지에서 최신 좌석과 예매 상태를 확인하세요."]
     elif status == "not_open":
         lines += [
             "현재 CGV 전국 지역별 예매 조회에서 등록된 상영 회차가 확인되지 않았습니다.",
@@ -355,6 +365,7 @@ def build_report(result: dict) -> tuple[str, str, str]:
             *region_lines,
             f"개봉 예정일: {RELEASE_DATE}",
             f"확인 시각: {checked_at} (한국시간)",
+            *[f"일산 {x['date_label']} {x['start']}–{x['end']} · {x['screen']} · 잔여 {x['remaining_seats']}/{x['total_seats']}" for x in result.get("ilsan_showtimes", [])],
         ]
         section_status = "available"
         summary = f"예매 가능 · {result.get('schedule_count', 0)}회 / {result.get('theater_count', 0)}개 극장"
@@ -422,9 +433,10 @@ def send_report(subject: str, plain: str, html_body: str, result: dict | None = 
                 *[f"{region['name']}: {region['schedule_count']}회" for region in result.get("regions", [])],
                 f"개봉 예정일: {RELEASE_DATE}",
                 f"확인 시각: {result.get('checked_at', '확인 시각 없음')} (한국시간)",
+                *[f"일산 {x['date_label']} {x['start']}–{x['end']} · {x['screen']} · 잔여 {x['remaining_seats']}/{x['total_seats']}" for x in result.get("ilsan_showtimes", [])],
             ]
-            summary = f"예매 오픈 확인 · {result.get('schedule_count', 0)}회 / {result.get('theater_count', 0)}개 극장"
-            section_status = "success"
+            summary = f"예매 가능 · {result.get('schedule_count', 0)}회 / {result.get('theater_count', 0)}개 극장"
+            section_status = "available"
         elif status == "not_open":
             details = ["전국 지역별 예매 등록 회차가 확인되지 않았습니다.", f"개봉 예정일: {RELEASE_DATE}"]
             summary, section_status = "현재 예매 미오픈 · 등록 회차 0회", "warning"
