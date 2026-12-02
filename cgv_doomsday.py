@@ -547,65 +547,73 @@ def build_report(result: dict) -> tuple[str, str, str]:
             f"확인된 내용: {html.escape(str(result.get('error_message', '상세 원인 확인 필요')))}</p>"
         )
 
-    # Render with the same dark, high-contrast PNG dashboard used by the
-    # regular daily automation email. The image is the primary email content;
-    # HTML is only a compact CID-image wrapper and fallback.
-    if status == "open":
-        details = [
-            "조회 범위: CGV 일산점",
-            f"일산점 상영 회차: {len(result.get('ilsan_showtimes', []))}회",
-            "전국 다른 지점 예매 여부: 미확인",
-            f"개봉 예정일: {RELEASE_DATE}",
-            f"확인 시각: {checked_at} (한국시간)",
-            *[f"일산 {x['date_label']} {x['start']}–{x['end']} · {x['screen']} · 잔여 {x['remaining_seats']}/{x['total_seats']}" for x in result.get("ilsan_showtimes", [])],
-        ]
-        section_status = "available"
-        summary = f"일산점 예매 가능 · {len(result.get('ilsan_showtimes', []))}회차"
-    elif status == "not_open":
-        details = [
-            "일산점 시간표 조회는 정상 완료했습니다.",
-            "해당 영화의 일산점 상영 회차는 0회입니다.",
-            "전국 다른 지점 예매 여부는 미확인입니다.",
-            f"개봉 예정일: {RELEASE_DATE}",
-            f"확인 시각: {checked_at} (한국시간)",
-        ]
-        section_status = "warning"
-        summary = "일산점 상영정보 없음 · 전국 현황 미확인"
-    else:
-        details = [
-            f"오류 유형: {result.get('error_type', '확인 불가')}",
-            f"확인된 내용: {result.get('error_message', '상세 원인 확인 필요')}",
-            "예매 미오픈으로 판정하지 않았습니다.",
-            f"확인 시각: {checked_at} (한국시간)",
-        ]
-        section_status = "failure"
-        summary = "CGV 응답 확인 실패 · 미오픈으로 간주하지 않음"
-
-    details.extend(benchmark_branch_lines(result))
-    if result.get("benchmark_branches"):
-        details.append("참고 지점 선정 기준: 2024년 연간 관객수 공개 순위(비공식 집계)")
-    report_section = Section(
-        title=f"CGV 예매 현황 · {MOVIE_NAME}",
-        status=section_status,
-        summary=summary,
-        details=details,
-    )
-    html_body = render_html(
-        [report_section],
-        "success" if status == "open" else section_status,
-        None,
-        None,
-        f"{checked_at} KST · CGV 실시간 예매 조회",
-    )
-    html_body = html_body.replace(
-        "자동화 보고서 이미지가 표시되지 않으면 아래 실행 로그에서 인벤 자동화·WoW 백업·PoE 필터의 상세 결과를 확인하세요.",
-        "보고서 이미지가 표시되지 않으면 아래 CGV 영화 상세 또는 예매 페이지에서 예매 현황을 확인하세요.",
-    )
-    html_body = html_body.replace(
-        "상세 링크는 실행 기록에서 확인할 수 있습니다.",
-        f'<a href="{html.escape(MOVIE_PAGE, quote=True)}" style="color:#7DB4FF">CGV 영화 상세</a>'
-        f' &nbsp;·&nbsp; <a href="{html.escape(BOOKING_PAGE, quote=True)}" style="color:#7DB4FF">CGV 예매 페이지</a>',
-    )
+    # Use a self-contained, high-contrast HTML email. Do not rely on a CID image:
+    # some mail clients strip background colors or fail to display inline images.
+    status_colors = {
+        "open": ("#166534", "#DCFCE7", "예매 가능"),
+        "not_open": ("#92400E", "#FEF3C7", "일산점 상영정보 없음"),
+        "error": ("#991B1B", "#FEE2E2", "조회 오류"),
+    }
+    accent, tint, status_label = status_colors.get(status, ("#334155", "#E2E8F0", "결과 확인 필요"))
+    table_rows = []
+    for item in result.get("ilsan_showtimes", []):
+        table_rows.append(
+            "<tr>"
+            f"<td style='padding:12px 14px;border-bottom:1px solid #E2E8F0;color:#172033'>{html.escape(item.get('start',''))}</td>"
+            f"<td style='padding:12px 14px;border-bottom:1px solid #E2E8F0;color:#172033'>{html.escape(item.get('end',''))}</td>"
+            f"<td style='padding:12px 14px;border-bottom:1px solid #E2E8F0;color:#334155'>{html.escape(item.get('screen','상영관 정보 미제공'))}</td>"
+            f"<td style='padding:12px 14px;border-bottom:1px solid #E2E8F0;text-align:right;font-weight:700;color:#166534'>{item.get('remaining_seats',0)}/{item.get('total_seats',0)}</td>"
+            "</tr>"
+        )
+    if not table_rows:
+        table_rows.append(
+            "<tr><td colspan='4' style='padding:18px 14px;color:#475569'>"
+            "해당 조회일에 확인된 일산점 상영 회차가 없습니다.</td></tr>"
+        )
+    benchmark_rows = []
+    for branch in result.get("benchmark_branches", []):
+        if branch.get("status") == "error":
+            value, color = "조회 오류", "#B91C1C"
+        else:
+            count = len(branch.get("showtimes", []))
+            value, color = (f"{count}회" if count else "상영정보 없음"), "#166534" if count else "#92400E"
+        benchmark_rows.append(
+            "<tr>"
+            f"<td style='padding:9px 12px;border-bottom:1px solid #E2E8F0;color:#172033'>{html.escape(branch.get('name',''))}</td>"
+            f"<td style='padding:9px 12px;border-bottom:1px solid #E2E8F0;text-align:right;font-weight:700;color:{color}'>{html.escape(value)}</td>"
+            "</tr>"
+        )
+    error_html = ""
+    if status == "error":
+        error_html = (
+            "<p style='margin:16px 0 0;padding:12px;background:#FEF2F2;border:1px solid #FECACA;"
+            "border-radius:8px;color:#991B1B;line-height:1.6'>"
+            f"{html.escape(str(result.get('error_message','조회 오류')))}</p>"
+        )
+    html_body = f"""<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:20px 12px;background-color:#F1F5F9;color:#172033;font-family:Arial,'Malgun Gothic',sans-serif">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr><td align="center">
+<table role="presentation" width="680" cellpadding="0" cellspacing="0" style="width:100%;max-width:680px;border-collapse:separate;border-spacing:0;background-color:#FFFFFF;border:1px solid #CBD5E1;border-radius:12px">
+<tr><td style="padding:24px 24px 18px;border-bottom:1px solid #E2E8F0">
+<div style="font-size:13px;color:#475569;font-weight:700">CGV 예매 현황 리포트</div>
+<div style="font-size:28px;line-height:1.35;font-weight:800;color:#111827;margin-top:8px">{html.escape(MOVIE_NAME)}</div>
+<div style="margin-top:14px"><span style="display:inline-block;padding:7px 12px;border-radius:7px;background-color:{tint};color:{accent};font-size:13px;font-weight:800">{status_label}</span>
+<span style="display:inline-block;margin-left:10px;color:#475569;font-size:13px">조회 기준 {html.escape(checked_at)} KST</span></div>
+<div style="margin-top:10px;color:#475569;font-size:13px">개봉 예정일: {html.escape(RELEASE_DATE)} · 조회 대상일: {SHOW_DATE[:4]}-{SHOW_DATE[4:6]}-{SHOW_DATE[6:]}</div>
+</td></tr>
+<tr><td style="padding:22px 24px 10px"><div style="font-size:20px;font-weight:800;color:#111827">CGV 일산점 · {len(result.get('ilsan_showtimes', []))}회</div>
+<div style="font-size:13px;color:#475569;margin-top:5px">일산점 상영 시간표와 잔여 좌석</div></td></tr>
+<tr><td style="padding:8px 24px 18px"><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid #CBD5E1">
+<thead><tr style="background-color:#E2E8F0"><th align="left" style="padding:11px 14px;color:#334155;font-size:13px">시작</th><th align="left" style="padding:11px 14px;color:#334155;font-size:13px">종료</th><th align="left" style="padding:11px 14px;color:#334155;font-size:13px">상영관</th><th align="right" style="padding:11px 14px;color:#334155;font-size:13px">잔여석</th></tr></thead>
+<tbody>{''.join(table_rows)}</tbody></table></td></tr>
+<tr><td style="padding:6px 24px 22px"><div style="font-size:16px;font-weight:800;color:#111827;margin-bottom:9px">참고 지점 현황</div>
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid #CBD5E1"><tbody>{''.join(benchmark_rows)}</tbody></table>
+<div style="font-size:12px;line-height:1.6;color:#475569;margin-top:10px">참고 지점은 비교용이며, 모니터링 판단은 CGV 일산점 결과를 우선합니다.</div>{error_html}</td></tr>
+<tr><td style="padding:15px 24px;background-color:#F8FAFC;border-top:1px solid #E2E8F0;font-size:12px;line-height:1.7;color:#475569">
+<a href="{html.escape(MOVIE_PAGE, quote=True)}" style="color:#1D4ED8;font-weight:700">CGV 영화 상세</a> &nbsp;·&nbsp; <a href="{html.escape(BOOKING_PAGE, quote=True)}" style="color:#1D4ED8;font-weight:700">CGV 예매 페이지</a><br>
+자동 조회 결과이며 실제 좌석 상황은 예매 페이지에서 변동될 수 있습니다.</td></tr>
+</table></td></tr></table></body></html>"""
     return subject, plain, html_body
 
 
@@ -620,28 +628,11 @@ def write_step_summary(result: dict, plain: str) -> None:
 def send_report(subject: str, plain: str, html_body: str, result: dict | None = None) -> None:
     Path("cgv-doomsday-mail.txt").write_text(plain, encoding="utf-8")
     Path("cgv-doomsday-mail.html").write_text(html_body, encoding="utf-8")
-    image_path = Path("cgv-doomsday-mail.png")
-    if result is not None:
-        status = result.get("status")
-        if status == "open":
-            summary = f"일산점 예매 가능 · {len(result.get('ilsan_showtimes', []))}회차"
-        elif status == "not_open":
-            summary = "일산점 상영정보 없음 · 참고 지점 현황 별도 표시"
-        else:
-            summary = "CGV 일산 조회 오류 · 예매 미오픈으로 간주하지 않음"
-        render_cgv_png(
-            output=image_path, movie_name=MOVIE_NAME, status=status,
-            show_date_label="{}년 {}월 {}일".format(SHOW_DATE[:4], SHOW_DATE[4:6], SHOW_DATE[6:]),
-            checked_at=result.get("checked_at", "확인 시각 없음") + " KST",
-            showtimes=result.get("ilsan_showtimes", []),
-            nationwide_summary=benchmark_image_summary(result) or "일산점 시간표 우선 표시",
-            message=summary,
-        )
-    sender = "gmail_relay_send.py" if (
+    # Send the complete HTML report in the email body; no inline image or attachment.\n    sender = "gmail_relay_send.py" if (
         os.getenv("GMAIL_RELAY_URL", "").strip() and os.getenv("GMAIL_RELAY_TOKEN", "").strip()
     ) else "gmail_send.py"
     subprocess.run(
-        [sys.executable, sender, "--text", "cgv-doomsday-mail.txt", "--image", image_path,
+        [sys.executable, sender, "--text", "cgv-doomsday-mail.txt",
          "--html", "cgv-doomsday-mail.html", "--subject", subject],
         check=True, timeout=120,
     )
