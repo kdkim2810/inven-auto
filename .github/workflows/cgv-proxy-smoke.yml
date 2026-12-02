@@ -1,4 +1,4 @@
-name: CGV public relay smoke test
+name: CGV public relay timetable smoke
 on:
   push:
     paths:
@@ -16,5 +16,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify public CGV relay endpoints
+      - name: Inspect public CGV relay results
         run: node scripts/cgv_proxy_smoke.mjs
