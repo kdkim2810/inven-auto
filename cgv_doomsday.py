@@ -91,14 +91,25 @@ def fetch_cgv_json_via_browser(url: str) -> dict:
     """Retry the public API from CGV’s actual cinema booking page context."""
     from playwright.sync_api import sync_playwright
 
+    import shutil
+
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            headless=True,
-            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        # GitHub-hosted Ubuntu images include Google Chrome stable. Prefer it
+        # over Playwright's Chromium build, matching the known-good CGV watcher.
+        chrome_path = (
+            shutil.which("google-chrome-stable")
+            or shutil.which("google-chrome")
+            or shutil.which("chromium")
         )
+        launch_options = {
+            "headless": True,
+            "args": ["--no-sandbox", "--disable-dev-shm-usage"],
+        }
+        if chrome_path:
+            launch_options["executable_path"] = chrome_path
+        browser = playwright.chromium.launch(**launch_options)
         try:
-            # Match the actual bundled Chromium version. A fixed Chrome 131
-            # UA on a newer Chromium build creates an inconsistent fingerprint.
+            # Derive the UA from the actual browser binary, never a stale fixed version.
             ua = (
                 "Mozilla/5.0 (X11; Linux x86_64) "
                 "AppleWebKit/537.36 (KHTML, like Gecko) "
