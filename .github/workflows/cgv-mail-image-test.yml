@@ -100,6 +100,7 @@ jobs:
           test -s mail-preview/daily-report.png
           test -s mail-preview/daily-report.html
       - name: Send integrated report preview once
+        if: github.event_name == 'workflow_dispatch'
         env:
           GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
           GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
