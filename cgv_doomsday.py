@@ -87,6 +87,59 @@ def summarize_regions(regions: list[dict]) -> dict:
     }
 
 
+def fetch_cgv_json_via_browser(url: str) -> dict:
+    """Retry a Cloudflare-blocked API request inside a real Chromium page context."""
+    from playwright.sync_api import sync_playwright
+
+    ua = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/131.0.0.0 Safari/537.36"
+    )
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            headless=True,
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        try:
+            context = browser.new_context(
+                locale="ko-KR",
+                timezone_id="Asia/Seoul",
+                user_agent=ua,
+                viewport={"width": 1365, "height": 900},
+            )
+            page = context.new_page()
+            page.goto(
+                "https://cgv.co.kr/cnm/movieBook/movie",
+                wait_until="domcontentloaded",
+                timeout=30000,
+            )
+            result = page.evaluate(
+                """async (url) => {
+                    const response = await fetch(url, {
+                        method: "GET",
+                        credentials: "include",
+                        headers: {
+                            "Accept": "application/json",
+                            "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8"
+                        }
+                    });
+                    const raw = await response.text();
+                    let body = null;
+                    try { body = JSON.parse(raw); } catch (_) {}
+                    return {
+                        httpStatus: response.status,
+                        body,
+                        preview: raw.slice(0, 300)
+                    };
+                }""",
+                url,
+            )
+            return result
+        finally:
+            browser.close()
+
+
 def fetch_cgv_json(endpoint: str, params: dict) -> list:
     """Call CGV's public read-only API using Node's native undici fetch."""
     query = urlencode(params)
@@ -171,6 +224,30 @@ main().catch(error => {
 
     if not isinstance(result, dict):
         raise CgvCheckError("CGV 응답을 읽지 못했습니다.")
+
+    # CGV blocks plain server-side fetches on some runner IPs. Retry only
+    # HTTP 403 inside Chromium, where the booking page establishes its own
+    # browser context and cookies. Other HTTP errors are not retried blindly.
+    if result.get("httpStatus") == 403:
+        try:
+            browser_result = fetch_cgv_json_via_browser(url)
+            if isinstance(browser_result, dict) and browser_result.get("httpStatus") == 200:
+                result = browser_result
+            else:
+                browser_status = (
+                    browser_result.get("httpStatus", "응답 없음")
+                    if isinstance(browser_result, dict) else "응답 형식 오류"
+                )
+                raise CgvCheckError(
+                    f"CGV 브라우저 재조회도 실패했습니다 (HTTP {browser_status})."
+                )
+        except CgvCheckError:
+            raise
+        except Exception as exc:
+            raise CgvCheckError(
+                f"CGV 서버 조회 HTTP 403 및 브라우저 재시도 실패 ({type(exc).__name__})."
+            ) from exc
+
     if result.get("httpStatus") != 200:
         detail = result.get("httpStatus", result.get("error", "응답 없음"))
         raise CgvCheckError(f"CGV 예매 조회 HTTP 오류 ({detail}).")
