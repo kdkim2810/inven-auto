@@ -628,7 +628,8 @@ def write_step_summary(result: dict, plain: str) -> None:
 def send_report(subject: str, plain: str, html_body: str, result: dict | None = None) -> None:
     Path("cgv-doomsday-mail.txt").write_text(plain, encoding="utf-8")
     Path("cgv-doomsday-mail.html").write_text(html_body, encoding="utf-8")
-    # Send the complete HTML report in the email body; no inline image or attachment.\n    sender = "gmail_relay_send.py" if (
+    # Send the complete HTML report in the email body; no inline image or attachment.
+    sender = "gmail_relay_send.py" if (
         os.getenv("GMAIL_RELAY_URL", "").strip() and os.getenv("GMAIL_RELAY_TOKEN", "").strip()
     ) else "gmail_send.py"
     subprocess.run(
