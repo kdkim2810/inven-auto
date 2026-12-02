@@ -4,8 +4,8 @@
 const url = process.argv[2];
 if (!url) { console.error("Usage: node scripts/cgv_fetch.mjs <url>"); process.exit(2); }
 const origin = "https://cgv.co.kr/";
-const referer = "https://cgv.co.kr/cnm/movieBook/movie";
-const ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36";
+
+const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
 const cookies = new Map();
 function absorb(headers) {
   for (const value of headers.getSetCookie?.() ?? []) {
@@ -20,8 +20,7 @@ async function bootstrap() {
       headers: {
         accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "accept-language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
-        "sec-fetch-dest": "document", "sec-fetch-mode": "navigate",
-        "sec-fetch-site": "none", "upgrade-insecure-requests": "1", "user-agent": ua
+        "user-agent": ua
       }, signal: AbortSignal.timeout(15000)
     });
     absorb(r.headers); await r.arrayBuffer();
@@ -32,10 +31,9 @@ async function main() {
   let response;
   for (let attempt = 0; attempt < 3; attempt++) {
     const headers = {
-      accept: "application/json", "accept-language": "ko-KR",
-      "cache-control": "no-cache", pragma: "no-cache", referer,
-      "sec-fetch-dest": "empty", "sec-fetch-mode": "cors",
-      "sec-fetch-site": "same-origin", "user-agent": ua
+      accept: "application/json",
+      "accept-language": "ko-KR",
+      "user-agent": ua
     };
     if (cookies.size) headers.cookie = [...cookies].map(([k,v]) => k + "=" + v).join("; ");
     response = await fetch(url, {headers, redirect:"follow", signal:AbortSignal.timeout(20000)});
