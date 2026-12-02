@@ -73,7 +73,7 @@ def summarize_regions(regions: list[dict]) -> dict:
             total_schedules += schedule_count
 
     return {
-        "is_open": total_schedules > 0 or bool(all_theaters),
+        "is_open": total_schedules > 0,
         "schedule_count": total_schedules,
         "theater_count": len(seen_sites),
         "theaters": all_theaters,
