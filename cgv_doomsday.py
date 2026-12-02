@@ -523,7 +523,7 @@ def append_daily_section(path: Path, result: dict) -> None:
         ]
     lines += [f"- [CGV 영화 상세]({MOVIE_PAGE}) · [CGV 예매 페이지]({BOOKING_PAGE})"]
     with path.open("a", encoding="utf-8") as stream:
-        stream.write("\\n\\n" + heading + "\\n\\n" + "\\n".join(lines) + "\\n")
+                stream.write("\n\n" + heading + "\n\n" + "\n".join(lines) + "\n")
 
 
 def main() -> int:
