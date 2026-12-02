@@ -395,7 +395,7 @@ def build_report(result: dict) -> tuple[str, str, str]:
     )
     html_body = render_html(
         [report_section],
-        section_status,
+        "success" if status == "open" else section_status,
         None,
         None,
         f"{checked_at} KST · CGV 실시간 예매 조회",
@@ -448,7 +448,7 @@ def send_report(subject: str, plain: str, html_body: str, result: dict | None = 
             ]
             summary, section_status = "CGV 응답 확인 실패 · 미오픈으로 간주하지 않음", "failure"
         section = Section(f"CGV 예매 현황 · {MOVIE_NAME}", section_status, summary, details)
-        render_png([section], section_status, f"{result.get('checked_at', '')} KST · CGV 실시간 예매 조회", image_path)
+        render_png([section], "success" if status == "open" else section_status, f"{result.get('checked_at', '')} KST · CGV 실시간 예매 조회", image_path)
 
     if os.getenv("GMAIL_RELAY_URL", "").strip() and os.getenv("GMAIL_RELAY_TOKEN", "").strip():
         sender = "gmail_relay_send.py"
