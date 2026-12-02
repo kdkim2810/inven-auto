@@ -85,6 +85,13 @@ jobs:
       - name: Initialize Inven EXP history
         if: ${{ steps.daily.outputs.run == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') && hashFiles('inven-exp-history.json') == '' }}
         run: printf '%s\n' '{"days":[]}' > inven-exp-history.json
+      - name: Install Korean fonts for report image tests
+        if: steps.daily.outputs.run == 'true'
+        run: |
+          if ! apt-cache show fonts-nanum 2>/dev/null | grep -q 'Package: fonts-nanum' || ! apt-cache show fonts-noto-cjk 2>/dev/null | grep -q 'Package: fonts-noto-cjk'; then
+            sudo apt-get update
+          fi
+          sudo apt-get install -y --no-install-recommends fonts-nanum fonts-noto-cjk
       - name: Offline checks
         if: steps.daily.outputs.run == 'true'
         continue-on-error: true
