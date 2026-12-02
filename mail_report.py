@@ -29,6 +29,7 @@ class Section:
     def palette(self):
         return {
             "success": (GREEN, GREEN_BG, "정상 완료"),
+            "available": (GREEN, GREEN_BG, "예매 가능"),
             "warning": (AMBER, AMBER_BG, "확인 필요"),
             "pending": (BLUE, BLUE_BG, "적용 대기"),
             "paused": (AMBER, AMBER_BG, "일시 중지"),
