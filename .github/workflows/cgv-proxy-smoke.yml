@@ -29,6 +29,7 @@ jobs:
           CGV_MOVIE_NO: '30001643'
           CGV_MOVIE_NAME: '폭설'
           CGV_SHOW_DATE: '20261203'
+          CGV_RELEASE_DATE: '2026년 12월 3일'
         run: |
           printf '# CGV positive control\n' > cgv-positive-control.md
           python cgv_doomsday.py --append-to cgv-positive-control.md
