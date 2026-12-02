@@ -1,0 +1,324 @@
+"""Read-only nationwide CGV Avengers: Doomsday booking monitor."""
+from __future__ import annotations
+
+import html
+import os
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
+
+BOOKING_PAGE = "https://cgv.co.kr/cnm/movieBook/movie"
+MOVIE_PAGE = "https://cgv.co.kr/cnm/cgvChart/movieChart/30001943"
+API_BASE = "https://cgv.co.kr/api/v1/booking"
+COMPANY_CODE = "A420"
+MOVIE_NO = "30001943"
+MOVIE_NAME = "어벤져스-둠스데이"
+RELEASE_DATE = "2026년 12월 16일"
+KST = ZoneInfo("Asia/Seoul")
+
+
+class CgvCheckError(RuntimeError):
+    """CGV returned an unusable response; never treat this as 'not open'."""
+
+
+def now_kst() -> datetime:
+    return datetime.now(KST)
+
+
+def summarize_regions(regions: list[dict]) -> dict:
+    """Interpret CGV's movie-filtered region response without guessing."""
+    if not isinstance(regions, list) or not regions:
+        raise CgvCheckError("CGV 지역별 예매 응답이 비어 있거나 형식이 변경되었습니다.")
+
+    active_regions = []
+    total_schedules = 0
+    all_theaters = []
+    seen_sites = set()
+
+    for region in regions:
+        if not isinstance(region, dict):
+            raise CgvCheckError("CGV 지역 데이터 형식이 예상과 다릅니다.")
+
+        try:
+            schedule_count = int(region.get("schdCnt") or 0)
+        except (TypeError, ValueError) as exc:
+            raise CgvCheckError("CGV 회차 집계 값을 해석할 수 없습니다.") from exc
+
+        site_list = region.get("siteList") or []
+        if not isinstance(site_list, list):
+            raise CgvCheckError("CGV 극장 목록 형식이 예상과 다릅니다.")
+
+        theaters = []
+        for site in site_list:
+            if not isinstance(site, dict):
+                continue
+            site_no = str(site.get("siteNo") or "").strip()
+            site_name = str(site.get("siteNm") or "").strip()
+            if not site_no or not site_name:
+                continue
+            theaters.append({"site_no": site_no, "name": site_name})
+            if site_no not in seen_sites:
+                seen_sites.add(site_no)
+                all_theaters.append(site_name)
+
+        if schedule_count > 0 or theaters:
+            active_regions.append({
+                "name": str(region.get("regnGrpNm") or "지역명 확인 불가"),
+                "schedule_count": schedule_count,
+                "theaters": theaters,
+            })
+            total_schedules += schedule_count
+
+    return {
+        "is_open": total_schedules > 0 or bool(all_theaters),
+        "schedule_count": total_schedules,
+        "theater_count": len(seen_sites),
+        "theaters": all_theaters,
+        "regions": active_regions,
+    }
+
+
+def fetch_cgv_json(page, endpoint: str, params: dict) -> list:
+    """Call CGV's public read-only endpoint from the normal Chromium page context."""
+    query = urlencode(params)
+    url = f"{API_BASE}/{endpoint}?{query}"
+    result = page.evaluate(
+        """async (url) => {
+          const response = await fetch(url, {
+            method: "GET",
+            credentials: "include",
+            headers: { "Accept": "application/json, text/plain, */*" }
+          });
+          const raw = await response.text();
+          let body;
+          try { body = JSON.parse(raw); }
+          catch (_) {
+            return { httpStatus: response.status, invalidJson: true };
+          }
+          return { httpStatus: response.status, body };
+        }""",
+        url,
+    )
+
+    if not isinstance(result, dict):
+        raise CgvCheckError("CGV 응답을 읽지 못했습니다.")
+    if result.get("httpStatus") != 200:
+        raise CgvCheckError(f"CGV 예매 조회 HTTP 오류 ({result.get('httpStatus')}).")
+    body = result.get("body")
+    if not isinstance(body, dict):
+        raise CgvCheckError("CGV 응답이 JSON 형식이 아닙니다.")
+    if body.get("statusCode") != 0:
+        code = body.get("statusCode", "알 수 없음")
+        raise CgvCheckError(f"CGV 예매 조회 오류 코드: {code}.")
+    data = body.get("data")
+    if not isinstance(data, list):
+        raise CgvCheckError("CGV 예매 조회 데이터 형식이 변경되었습니다.")
+    return data
+
+
+def check_cgv() -> dict:
+    """Open the official booking page and inspect nationwide movie schedules."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        try:
+            context = browser.new_context(
+                locale="ko-KR",
+                timezone_id="Asia/Seoul",
+            )
+            page = context.new_page()
+            page.goto(
+                BOOKING_PAGE,
+                wait_until="domcontentloaded",
+                timeout=60000,
+            )
+            page.wait_for_timeout(1000)
+
+            regions = fetch_cgv_json(
+                page,
+                "searchRegnList",
+                {
+                    "coCd": COMPANY_CODE,
+                    "movNo": MOVIE_NO,
+                    "srchKwrd": "",
+                },
+            )
+            summary = summarize_regions(regions)
+            return {
+                "status": "open" if summary["is_open"] else "not_open",
+                "checked_at": now_kst().strftime("%Y-%m-%d %H:%M:%S"),
+                **summary,
+            }
+        finally:
+            browser.close()
+
+
+def error_result(exc: Exception) -> dict:
+    """Keep diagnostics useful without publishing raw browser/network details."""
+    return {
+        "status": "error",
+        "checked_at": now_kst().strftime("%Y-%m-%d %H:%M:%S"),
+        "error_type": type(exc).__name__,
+        "error_message": str(exc) if isinstance(exc, CgvCheckError)
+                         else "CGV 페이지 접속 또는 조회 중 오류가 발생했습니다.",
+    }
+
+
+def build_report(result: dict) -> tuple[str, str, str]:
+    checked_at = result.get("checked_at", "확인 시각 없음")
+    status = result.get("status")
+    labels = {
+        "open": "예매 오픈 확인",
+        "not_open": "예매 미오픈",
+        "error": "조회 오류",
+    }
+    label = labels.get(status, "결과 확인 필요")
+    subject = f"[CGV 둠스데이] {label} | {checked_at}"
+
+    lines = [
+        f"[CGV] {MOVIE_NAME} 예매 현황",
+        f"확인 시각: {checked_at} (한국시간)",
+        f"개봉 예정일: {RELEASE_DATE}",
+        f"상태: {label}",
+        "",
+    ]
+
+    if status == "open":
+        lines += [
+            f"전국 예매 등록 극장: {result.get('theater_count', 0)}곳",
+            f"지역별 등록 회차 합계: {result.get('schedule_count', 0)}",
+            "",
+            "지역별 현황:",
+        ]
+        for region in result.get("regions", []):
+            names = ", ".join(site["name"] for site in region["theaters"])
+            detail = f" · {names}" if names else ""
+            lines.append(
+                f"- {region['name']}: 회차 {region['schedule_count']}개{detail}"
+            )
+        lines += ["", "CGV 예매 페이지에서 극장과 상영 시간을 확인하세요."]
+    elif status == "not_open":
+        lines += [
+            "현재 CGV 전국 지역별 예매 조회에서 등록된 상영 회차가 확인되지 않았습니다.",
+            "따라서 아직 예매가 열리지 않은 것으로 판정했습니다.",
+        ]
+    else:
+        lines += [
+            "예매 미오픈으로 판정하지 않았습니다.",
+            f"오류 유형: {result.get('error_type', '확인 불가')}",
+            f"확인된 내용: {result.get('error_message', '상세 원인 확인 필요')}",
+            "CGV 응답을 정상적으로 확인하지 못했으므로 직접 사이트를 확인해 주세요.",
+        ]
+
+    lines += [
+        "",
+        f"영화 상세: {MOVIE_PAGE}",
+        f"예매 페이지: {BOOKING_PAGE}",
+    ]
+    plain = "\n".join(lines) + "\n"
+
+    color = {"open": "#16a34a", "not_open": "#d97706", "error": "#dc2626"}.get(
+        status, "#64748b"
+    )
+    region_html = ""
+    if status == "open":
+        rows = []
+        for region in result.get("regions", []):
+            names = ", ".join(site["name"] for site in region["theaters"])
+            rows.append(
+                "<tr>"
+                f"<td style='padding:9px;border-bottom:1px solid #334155'>{html.escape(region['name'])}</td>"
+                f"<td style='padding:9px;text-align:center;border-bottom:1px solid #334155'>{region['schedule_count']}</td>"
+                f"<td style='padding:9px;border-bottom:1px solid #334155'>{html.escape(names or '극장 정보 없음')}</td>"
+                "</tr>"
+            )
+        region_html = (
+            "<h3 style='margin:24px 0 10px'>지역별 예매 현황</h3>"
+            "<table style='width:100%;border-collapse:collapse;font-size:14px'>"
+            "<tr style='color:#94a3b8;text-align:left'><th style='padding:9px'>지역</th>"
+            "<th style='padding:9px'>회차</th><th style='padding:9px'>극장</th></tr>"
+            + "".join(rows) + "</table>"
+        )
+    elif status == "not_open":
+        region_html = (
+            "<p style='line-height:1.7'>현재 CGV 전국 지역별 예매 조회에서 "
+            "등록된 상영 회차가 확인되지 않았습니다.</p>"
+        )
+    else:
+        region_html = (
+            "<p style='line-height:1.7'>예매 미오픈으로 판정하지 않았습니다. "
+            f"오류 유형: {html.escape(str(result.get('error_type', '확인 불가')))}<br>"
+            f"확인된 내용: {html.escape(str(result.get('error_message', '상세 원인 확인 필요')))}</p>"
+        )
+
+    html_body = f"""<!doctype html>
+<html lang="ko"><body style="margin:0;padding:24px;background:#111827;color:#e5e7eb;font-family:Arial,'Malgun Gothic',sans-serif">
+<div style="max-width:760px;margin:auto;padding:24px;background:#1f2937;border:1px solid #374151;border-radius:14px">
+<div style="font-size:12px;letter-spacing:1px;color:#94a3b8">CGV BOOKING MONITOR</div>
+<h2 style="margin:12px 0 8px">{MOVIE_NAME}</h2>
+<div style="display:inline-block;padding:7px 12px;border-radius:8px;background:#0f172a;color:{color};font-weight:bold">{label}</div>
+<p style="color:#cbd5e1;line-height:1.8">확인 시각: {html.escape(checked_at)} (한국시간)<br>
+개봉 예정일: {RELEASE_DATE}</p>
+{region_html}
+<p style="margin-top:26px"><a style="color:#93c5fd" href="{MOVIE_PAGE}">CGV 영화 상세</a>
+&nbsp;·&nbsp; <a style="color:#93c5fd" href="{BOOKING_PAGE}">CGV 예매 페이지</a></p>
+</div></body></html>"""
+    return subject, plain, html_body
+
+
+def write_step_summary(result: dict, plain: str) -> None:
+    summary_path = os.getenv("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        with open(summary_path, "a", encoding="utf-8") as stream:
+            stream.write("## CGV 둠스데이 예매 모니터링\n\n")
+            stream.write(plain + "\n")
+
+
+def send_report(subject: str, plain: str, html_body: str) -> None:
+    Path("cgv-doomsday-mail.txt").write_text(plain, encoding="utf-8")
+    Path("cgv-doomsday-mail.html").write_text(html_body, encoding="utf-8")
+    image_path = "/tmp/cgv-no-inline-image.png"
+
+    if os.getenv("GMAIL_RELAY_URL", "").strip() and os.getenv("GMAIL_RELAY_TOKEN", "").strip():
+        sender = "gmail_relay_send.py"
+    else:
+        sender = "gmail_send.py"
+
+    subprocess.run(
+        [
+            sys.executable,
+            sender,
+            "--text", "cgv-doomsday-mail.txt",
+            "--html", "cgv-doomsday-mail.html",
+            "--image", image_path,
+            "--subject", subject,
+        ],
+        check=True,
+        timeout=120,
+    )
+
+
+def main() -> int:
+    try:
+        result = check_cgv()
+    except Exception as exc:
+        result = error_result(exc)
+
+    subject, plain, html_body = build_report(result)
+    write_step_summary(result, plain)
+    print(plain, flush=True)
+
+    if result["status"] == "error":
+        print("::warning title=CGV 예매 조회 오류::CGV 조회 오류 결과를 이메일로 전달합니다.")
+
+    send_report(subject, plain, html_body)
+    print("CGV_DOOMSDAY_REPORT_SENT", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
