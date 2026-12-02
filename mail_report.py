@@ -245,7 +245,7 @@ def render_png(sections, overall, date_label, output: Path):
         title_lines = lines_for(section.title, section_font, title_max)
         title_h = max(30, min(2, len(title_lines)) * 24)
         summary_lines = lines_for(section.summary, body_font, inner - 48)
-        detail_limit = 16 if ("인벤" in section.title or "출석" in section.title) else 7
+        detail_limit = 16 if ("인벤" in section.title or "출석" in section.title) else (12 if "CGV" in section.title else 7)
         detail_lines = [
             lines_for(item, small_font, inner - 66)
             for item in section.details[:detail_limit]
