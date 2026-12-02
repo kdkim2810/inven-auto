@@ -26,6 +26,14 @@ jobs:
           cache-dependency-path: wow-auto/requirements.txt
       - name: Install dependencies
         run: python -m pip install -r wow-auto/requirements.txt
+      - name: Restore notifier state
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            wow-auto/last_id.txt
+            wow-auto/fail_count.txt
+          key: wow-inven-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: wow-inven-state-
       - name: Run consolidated regression tests
         working-directory: wow-auto
         run: python -m unittest discover -s tests -v
@@ -38,10 +46,14 @@ jobs:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
         run: python -u scraper.py
-      - name: Persist notifier state
-        if: always()
-        working-directory: wow-auto
-        run: bash save_state.sh last_id.txt fail_count.txt
+      - name: Save notifier state
+        if: always() && hashFiles('wow-auto/last_id.txt', 'wow-auto/fail_count.txt') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            wow-auto/last_id.txt
+            wow-auto/fail_count.txt
+          key: wow-inven-state-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Report notifier result
         if: always()
         run: |
