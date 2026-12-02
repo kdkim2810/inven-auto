@@ -1,4 +1,5 @@
 import unittest
+import json
 import base64
 from email import policy
 from email.parser import BytesParser
