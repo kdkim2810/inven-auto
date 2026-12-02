@@ -19,6 +19,7 @@ jobs:
           ref: main
           path: wow-auto
           token: ${{ secrets.AUTOMATION_REPO_TOKEN }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
