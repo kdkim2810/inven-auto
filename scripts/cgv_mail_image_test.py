@@ -1,66 +1,57 @@
-from pathlib import Path
+"""Send a real PNG-only email using a fixed CGV layout test fixture.
+
+The schedule rows below are a captured layout fixture, not a live CGV lookup.
+The test validates rendering + Gmail MIME composition + delivery path.
+"""
+from __future__ import annotations
+
 import subprocess
 import sys
+from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from cgv_report_image import render_cgv_png
 
-from mail_report import Section, render_png
-
-# CGV official booking API snapshot captured on 2026-12-02 KST.
-# Date: 2026-12-03, CGV Ilsan (siteNo 0054), 폭설 (movNo 30001643).
 rows = [
-    ("11:00", "12:39", "4DX관 · 4DX 2D", "119/120"),
-    ("13:00", "14:39", "4DX관 · 4DX 2D", "120/120"),
-    ("16:50", "18:29", "8관 · 리클라이너", "93/97"),
-    ("18:50", "20:29", "8관 · 리클라이너", "85/97"),
-    ("19:40", "21:19", "씨네앤포레 · Laser", "48/48"),
-    ("20:50", "22:29", "8관 · 리클라이너", "91/97"),
-    ("22:20", "23:59", "4관 · Laser", "271/271"),
+    {"start": "11:00", "end": "12:39", "screen": "4DX관 · 4DX 2D", "remaining_seats": 119, "total_seats": 120},
+    {"start": "13:00", "end": "14:39", "screen": "4DX관 · 4DX 2D", "remaining_seats": 120, "total_seats": 120},
+    {"start": "16:50", "end": "18:29", "screen": "8관 · 리클라이너", "remaining_seats": 93, "total_seats": 97},
+    {"start": "18:50", "end": "20:29", "screen": "8관 · 리클라이너", "remaining_seats": 85, "total_seats": 97},
+    {"start": "19:40", "end": "21:19", "screen": "씨네앤포레 · Laser", "remaining_seats": 48, "total_seats": 48},
+    {"start": "20:50", "end": "22:29", "screen": "8관 · 리클라이너", "remaining_seats": 91, "total_seats": 97},
+    {"start": "22:20", "end": "23:59", "screen": "4관 · Laser", "remaining_seats": 271, "total_seats": 271},
 ]
-details = [
-    "상영정보 조회일: 2026년 12월 3일 (목)",
-    "영화: 폭설 · 영화번호 30001643",
-    "극장: CGV 일산점 · 극장코드 0054",
-    "CGV 공식 API 실조회: HTTP 200 · 상태코드 0",
-    "전국 예매 가능 회차: 607회 · 극장 171개",
-    "CGV 일산점 상영 회차: 7회",
-]
-details.extend(
-    "{}–{} · {} · 잔여 {}".format(start, end, screen, seats)
-    for start, end, screen, seats in rows
+
+image = Path("cgv-ilsan-20261203-layout-test.png")
+render_cgv_png(
+    output=image,
+    movie_name="폭설",
+    status="open",
+    show_date_label="2026년 12월 3일 (목요일)",
+    checked_at="디자인 테스트 스냅샷 · 2026년 12월 2일",
+    showtimes=rows,
+    nationwide_summary="디자인 검증용 저장 데이터 · 실시간 좌석 현황 아님",
 )
-details.append("※ 실제 CGV 공식 API에서 조회한 12/03 상영정보를 PNG 보고서로 렌더링했습니다.")
-section = Section(
-    title="CGV 일산점 · 폭설",
-    status="available",
-    summary="예매 가능 · 12월 3일 상영 7회차",
-    details=details,
-)
-image = Path("cgv-ilsan-20261203-snow-test.png")
-render_png(
-    [section],
-    "success",
-    "2026-12-02 KST · 12/03 상영시간표 실데이터",
-    image,
-)
-Path("cgv-ilsan-snow-test.txt").write_text(
-    "CGV 예매 가능 알림 이미지 테스트\n"
-    "영화: 폭설\n"
-    "극장: CGV 일산점\n"
-    "조회일: 2026-12-03\n"
-    "상영 회차: 7회\n"
-    "첨부된 PNG 보고서에 실제 상영시간과 잔여석이 표시되어 있습니다.\n"
-    "이 메일은 HTML 없이 일반 텍스트와 PNG 이미지 첨부로 발송했습니다.\n",
+
+text_path = Path("cgv-ilsan-20261203-layout-test.txt")
+text_path.write_text(
+    "CGV 메일 디자인 및 첨부 발송 테스트\n"
+    "영화: 폭설\n극장: CGV 일산점\n조회 대상일: 2026-12-03\n"
+    "첨부 PNG는 정렬·가독성 및 PNG 첨부 발송 경로를 확인하기 위한 저장 데이터입니다.\n"
+    "실시간 CGV 예매/잔여석 데이터로 사용하지 마세요.\n"
+    "이 메일은 HTML 없이 일반 텍스트 본문과 PNG 파일 첨부로 발송했습니다.\n",
     encoding="utf-8",
 )
+
 subprocess.run(
     [
         sys.executable,
         "gmail_send.py",
-        "--text", "cgv-ilsan-test.txt",
+        "--text", str(text_path),
         "--image", str(image),
         "--image-only",
-        "--subject", "[CGV 일산점] 폭설 예매 가능 · 12월 3일 상영시간표 이미지 테스트",
+        "--subject", "[CGV 디자인 테스트] 폭설 · 일산점 PNG 정렬 및 첨부 검증",
     ],
     check=True,
+    timeout=120,
 )
+print("CGV_LAYOUT_TEST_EMAIL_SENT", flush=True)
