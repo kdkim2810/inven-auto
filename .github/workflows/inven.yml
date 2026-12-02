@@ -272,8 +272,14 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install "Pillow>=10.0.0" "requests>=2.31.0"
-          sudo apt-get update
-          sudo apt-get install -y fonts-nanum fonts-noto-cjk
+      - name: Restore cached Korean report fonts
+        id: report-font-cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/report-fonts
+          key: report-fonts-ubuntu24-noto-nanum-v1
+      - name: Prepare Korean report fonts (install only on cache miss)
+        run: bash scripts/prepare_report_fonts.sh
       - name: Build report from archived original 2026-11-28 report
         run: |
           cat > mail-test-report.md <<'EOF'
