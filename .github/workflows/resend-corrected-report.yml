@@ -94,12 +94,11 @@ jobs:
         run: python -m unittest tests.test_gmail_send -v
       - name: Send corrected report using the original design
         env:
-          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
-          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
-          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
+          GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
           GMAIL_TO: ${{ secrets.GMAIL_TO }}
         run: |
-          python3 gmail_send.py \
+          python3 gmail_relay_send.py \
             --text mail-preview/daily-report.txt \
             --html mail-preview/daily-report.html \
             --image mail-preview/daily-report.png \
