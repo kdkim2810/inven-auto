@@ -48,7 +48,7 @@ class CgvDoomsdayTests(unittest.TestCase):
             ["서울", "경기"],
         )
 
-    def test_theater_list_alone_is_treated_as_open(self):
+    def test_theater_list_without_schedule_is_not_open(self):
         result = summarize_regions([
             {
                 "regnGrpNm": "서울",
@@ -56,8 +56,32 @@ class CgvDoomsdayTests(unittest.TestCase):
                 "siteList": [{"siteNo": "0013", "siteNm": "용산아이파크몰"}],
             }
         ])
-        self.assertTrue(result["is_open"])
+        self.assertFalse(result["is_open"])
         self.assertEqual(result["theater_count"], 1)
+
+    def test_live_positive_control_shape_from_cgv_api(self):
+        # Live CGV API positive control captured on 2026-12-02:
+        # 폭설 (30001643) returned 601 nationwide schedules and 171 theaters.
+        result = summarize_regions([
+            {
+                "regnGrpNm": "서울",
+                "schdCnt": "102",
+                "siteList": [
+                    {"siteNo": "0056", "siteNm": "강남"},
+                    {"siteNo": "0001", "siteNm": "강변"},
+                ],
+            },
+            {
+                "regnGrpNm": "경기",
+                "schdCnt": "80",
+                "siteList": [
+                    {"siteNo": "0257", "siteNm": "광교"},
+                ],
+            },
+        ])
+        self.assertTrue(result["is_open"])
+        self.assertEqual(result["schedule_count"], 182)
+        self.assertEqual(result["theater_count"], 3)
 
     def test_duplicate_theater_is_counted_once(self):
         result = summarize_regions([
