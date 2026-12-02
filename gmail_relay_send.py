@@ -15,6 +15,7 @@ def main():
     parser.add_argument("--text", default="mail-preview/daily-report.txt")
     parser.add_argument("--html", default="mail-preview/daily-report.html")
     parser.add_argument("--image", default="mail-preview/daily-report.png")
+    parser.add_argument("--image-only", action="store_true")
     parser.add_argument("--subject", default="인벤 · WoW · PoE 일일 자동화 보고")
     args = parser.parse_args()
     image = Path(args.image)
@@ -23,7 +24,7 @@ def main():
         "to": required("GMAIL_TO"),
         "subject": args.subject,
         "text": Path(args.text).read_text(encoding="utf-8"),
-        "html": Path(args.html).read_text(encoding="utf-8"),
+        "html": "" if args.image_only else Path(args.html).read_text(encoding="utf-8"),
         "image_base64": base64.b64encode(image.read_bytes()).decode("ascii") if image.exists() else "",
     }
     response = requests.post(required("GMAIL_RELAY_URL"), json=payload, timeout=60)
