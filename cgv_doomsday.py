@@ -127,11 +127,25 @@ def fetch_cgv_json_via_browser(url: str) -> dict:
                 viewport={"width": 1365, "height": 900},
             )
             page = context.new_page()
-            page.goto(
+            navigation = page.goto(
                 "https://cgv.co.kr/cnm/movieBook/cinema",
                 wait_until="domcontentloaded",
                 timeout=45000,
             )
+            page_title = page.title()
+            print(
+                "CGV booking page navigation:",
+                navigation.status if navigation else "no response",
+                page.url,
+                page_title,
+            )
+            if not navigation or navigation.status != 200 or "CGV" not in page_title:
+                raise CgvCheckError(
+                    f"CGV 예매 페이지 자체가 정상 로드되지 않았습니다 (HTTP {navigation.status if navigation else 'N/A'})."
+                )
+            # Let the booking app finish its initial client-side setup and
+            # first-party cookie initialization before its read-only API call.
+            page.wait_for_timeout(1500)
             result = page.evaluate(
                 """async (url) => {
                     const response = await fetch(url, {
