@@ -178,13 +178,22 @@ def _fetch_with_curl_cffi(url: str) -> dict:
     from curl_cffi import requests as curl_requests
 
     headers = {
-        "Accept": "application/json, text/plain, */*",
-        "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
-        "Referer": BOOKING_PAGE,
-        "Origin": "https://cgv.co.kr",
-        "Cache-Control": "no-cache",
-        "Pragma": "no-cache",
+        "Accept": "application/json",
+        "Accept-Language": "ko-KR",
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/140.0.0.0 Safari/537.36"
+        ),
     }
+    if "searchMovScnInfo" in url:
+        headers.update({
+            "Origin": "https://cgv.co.kr",
+            "Referer": "https://cgv.co.kr/cnm/movieBook/cinema",
+            "Sec-Fetch-Site": "same-origin",
+            "Sec-Fetch-Mode": "cors",
+            "Sec-Fetch-Dest": "empty",
+        })
     # Match the known-good CGV watcher transport exactly: direct API GET,
     # one persistent curl_cffi Chrome-impersonated session, no homepage probe.
     with curl_requests.Session(impersonate="chrome") as session:
@@ -287,7 +296,7 @@ def fetch_ilsan_showtimes(movie_no: str, show_date: str = SHOW_DATE) -> list[dic
     except ValueError as exc:
         raise CgvCheckError("CGV_SHOW_DATE는 YYYYMMDD 형식이어야 합니다.") from exc
     rows = fetch_cgv_json(
-        "searchSchByMov",
+        "searchMovScnInfo",
         {
             "coCd": COMPANY_CODE,
             "siteNo": "0054",
