@@ -36,6 +36,22 @@ class ReportingTests(unittest.TestCase):
             self.assertEqual(r['free_rolls'], 0)
             self.assertIsNone(r['marble_net'])
 
+    def test_read_only_check_does_not_report_zero_rolls_or_rewards(self):
+        report = base_report() | {
+            'status':'check_passed', 'check_only':True,
+            'login':'로그인 성공; 본인 닉네임 확인 완료',
+            'attendance':'점검 모드: 도장 클릭 안 함',
+            'marble':'점검 모드: 무료 6회·추가 2회 남음; 실행 안 함',
+            'notes':'점검 모드: 오늘 출석 쪽지 0통 안읽음; 읽음 처리 안 함',
+            'free_rolls':0, 'paid_rolls':0,
+        }
+        body = render(report)
+        self.assertIn('읽기 전용 점검', body)
+        self.assertIn('무료 6회·추가 2회 남음', body)
+        self.assertNotIn('주사위:** 무료 0회 / 추가 0회', body)
+        self.assertNotIn('이번 실행 보상', body)
+        self.assertNotIn('오늘 마블 누적', body)
+
     def test_partial_purchase_unknown_is_not_reported_as_zero(self):
         r = failure(base_report() | {'purchase_reserved':100, 'phase':'추가 주사위 보상 팝업 표시'}, 'PURCHASE_UNCERTAIN')
         text = render(r)
