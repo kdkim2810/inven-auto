@@ -85,13 +85,16 @@ jobs:
       - name: Initialize Inven EXP history
         if: ${{ steps.daily.outputs.run == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') && hashFiles('inven-exp-history.json') == '' }}
         run: printf '%s\n' '{"days":[]}' > inven-exp-history.json
-      - name: Install Korean fonts for report image tests
+      - name: Restore cached Korean report fonts
         if: steps.daily.outputs.run == 'true'
-        run: |
-          if ! apt-cache show fonts-nanum 2>/dev/null | grep -q 'Package: fonts-nanum' || ! apt-cache show fonts-noto-cjk 2>/dev/null | grep -q 'Package: fonts-noto-cjk'; then
-            sudo apt-get update
-          fi
-          sudo apt-get install -y --no-install-recommends fonts-nanum fonts-noto-cjk
+        id: report-font-cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/report-fonts
+          key: report-fonts-ubuntu24-noto-nanum-v1
+      - name: Prepare Korean report fonts (install only on cache miss)
+        if: steps.daily.outputs.run == 'true'
+        run: bash scripts/prepare_report_fonts.sh
       - name: Offline checks
         if: steps.daily.outputs.run == 'true'
         continue-on-error: true
@@ -208,8 +211,7 @@ jobs:
         env:
           REPORT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y fonts-nanum fonts-noto-cjk
+          test -s .cache/report-fonts/NotoSansCJK-Regular.ttc
           python3 mail_report.py --date-label "$(TZ=Asia/Seoul date +'%Y-%m-%d 일일 점검')"
 
       - name: Send Gmail daily report (multipart HTML + inline PNG)
