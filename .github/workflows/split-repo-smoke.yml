@@ -36,13 +36,29 @@ jobs:
           cache-dependency-path: ${{ matrix.path }}/requirements.txt
       - name: Install dependencies
         run: python -m pip install -r ${{ matrix.path }}/requirements.txt
-      - name: Install Korean fonts for CGV report tests
+      - name: Restore cached Korean report fonts
         if: matrix.path == 'cgv-monitor'
+        id: report-font-cache
+        uses: actions/cache@v4
+        with:
+          path: cgv-monitor/.cache/report-fonts
+          key: report-fonts-ubuntu24-noto-nanum-v1
+      - name: Prepare Korean report fonts (install only on cache miss)
+        if: matrix.path == 'cgv-monitor'
+        working-directory: cgv-monitor
         run: |
-          if ! apt-cache show fonts-nanum 2>/dev/null | grep -q 'Package: fonts-nanum' || ! apt-cache show fonts-noto-cjk 2>/dev/null | grep -q 'Package: fonts-noto-cjk'; then
+          set -euo pipefail
+          mkdir -p .cache/report-fonts
+          if [[ ! -s .cache/report-fonts/NotoSansCJK-Regular.ttc || ! -s .cache/report-fonts/NotoSansCJK-Bold.ttc || ! -s .cache/report-fonts/NanumGothic.ttf || ! -s .cache/report-fonts/NanumGothicBold.ttf ]]; then
             sudo apt-get update
+            sudo apt-get install -y --no-install-recommends fonts-noto-cjk fonts-nanum
+            install -m 0644 /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc .cache/report-fonts/NotoSansCJK-Regular.ttc
+            install -m 0644 /usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc .cache/report-fonts/NotoSansCJK-Bold.ttc
+            install -m 0644 /usr/share/fonts/truetype/nanum/NanumGothic.ttf .cache/report-fonts/NanumGothic.ttf
+            install -m 0644 /usr/share/fonts/truetype/nanum/NanumGothicBold.ttf .cache/report-fonts/NanumGothicBold.ttf
           fi
-          sudo apt-get install -y --no-install-recommends fonts-nanum fonts-noto-cjk
+          test -s .cache/report-fonts/NotoSansCJK-Regular.ttc
+          test -s .cache/report-fonts/NotoSansCJK-Bold.ttc
       - name: Run repository tests
         working-directory: ${{ matrix.path }}
         run: python -m unittest discover -s tests -v
