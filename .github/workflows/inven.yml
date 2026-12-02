@@ -174,12 +174,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: python3 daily_schedule.py notify
-      - name: Append live CGV booking status to daily report
-        if: ${{ always() && !cancelled() && steps.notice.outputs.notify == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') }}
-        env:
-          CGV_SHOW_DATE: "20261216"
-        run: python3 cgv_doomsday.py --append-to notification-report.md
-
       - name: Render Gmail report
         id: render
         if: ${{ always() && !cancelled() && steps.notice.outputs.notify == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') }}
