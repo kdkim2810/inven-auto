@@ -2,9 +2,6 @@ name: CGV hourly booking monitor
 run-name: "CGV hourly · ${{ github.event_name }}"
 
 on:
-  push:
-    paths:
-      - ".github/workflows/cgv-hourly.yml"
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
