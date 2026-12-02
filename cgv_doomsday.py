@@ -1,6 +1,7 @@
 """Read-only nationwide CGV movie booking monitor."""
 from __future__ import annotations
 
+import argparse
 import html
 import os
 import subprocess
@@ -487,19 +488,69 @@ def send_report(subject: str, plain: str, html_body: str, result: dict | None = 
     )
 
 
+def append_daily_section(path: Path, result: dict) -> None:
+    status = result.get("status")
+    checked = result.get("checked_at", "확인 시각 없음")
+    heading = f"### CGV 예매 현황 · {MOVIE_NAME}"
+    if status == "open":
+        summary = f"예매 등록 · 전국 {result.get('schedule_count', 0)}회 / {result.get('theater_count', 0)}개 극장"
+        lines = [
+            f"- **상태:** {summary}",
+            f"- **조회 기준:** {checked} (한국시간)",
+            f"- **조회 대상일:** {SHOW_DATE[:4]}-{SHOW_DATE[4:6]}-{SHOW_DATE[6:]}",
+            *[f"- **{r['name']}:** {r['schedule_count']}회 · " + ", ".join(s['name'] for s in r['theaters']) for r in result.get("regions", [])],
+        ]
+        rows = result.get("ilsan_showtimes", [])
+        lines.append("- **CGV 일산점:** " + (f"{len(rows)}회 상영" if rows else "해당 날짜 상영정보 없음"))
+        lines.extend(
+            f"  - {x['start']}–{x['end']} · {x['screen']} · 잔여 {x['remaining_seats']}/{x['total_seats']}"
+            for x in rows
+        )
+    elif status == "not_open":
+        summary = "전국 지역별 예매 등록 회차가 확인되지 않음"
+        lines = [
+            f"- **상태:** {summary}",
+            f"- **조회 기준:** {checked} (한국시간)",
+            f"- **조회 대상일:** {SHOW_DATE[:4]}-{SHOW_DATE[4:6]}-{SHOW_DATE[6:]}",
+        ]
+    else:
+        summary = "CGV 응답 확인 실패 · 예매 미오픈으로 간주하지 않음"
+        lines = [
+            f"- **상태:** {summary}",
+            f"- **오류 유형:** {result.get('error_type', '확인 불가')}",
+            f"- **오류 내용:** {result.get('error_message', '상세 원인 확인 필요')}",
+            f"- **조회 기준:** {checked} (한국시간)",
+        ]
+    lines += [f"- [CGV 영화 상세]({MOVIE_PAGE}) · [CGV 예매 페이지]({BOOKING_PAGE})"]
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write("\\n\\n" + heading + "\\n\\n" + "\\n".join(lines) + "\\n")
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--append-to", help="Append CGV status to an existing daily Markdown report; do not send a separate email.")
+    args = parser.parse_args()
     try:
         result = check_cgv()
     except Exception as exc:
         result = error_result(exc)
 
+    if args.append_to:
+        target = Path(args.append_to)
+        if not target.exists():
+            raise SystemExit(f"일일 보고서 파일을 찾지 못했습니다: {target}")
+        append_daily_section(target, result)
+        subject, plain, _ = build_report(result)
+        write_step_summary(result, plain)
+        print(plain, flush=True)
+        print("CGV_DAILY_SECTION_APPENDED", flush=True)
+        return 0
+
     subject, plain, html_body = build_report(result)
     write_step_summary(result, plain)
     print(plain, flush=True)
-
     if result["status"] == "error":
         print("::warning title=CGV 예매 조회 오류::CGV 조회 오류 결과를 이메일로 전달합니다.")
-
     send_report(subject, plain, html_body, result)
     print("CGV_DOOMSDAY_REPORT_SENT", flush=True)
     return 0
