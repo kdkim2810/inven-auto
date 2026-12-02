@@ -170,7 +170,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install google-auth requests || true
-          python wow_backup_report.py || printf '\n#### 오늘 와우 백업\n\n- 확인 불가 (점검 프로그램 오류)\n' >> notification-report.md
+          if test -f wow-auto/wow_backup_report.py; then python wow-auto/wow_backup_report.py; else python wow_backup_report.py; fi || printf '\n#### 오늘 와우 백업\n\n- 확인 불가 (점검 프로그램 오류)\n' >> notification-report.md
       - name: Update PoE filters independently
         if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' && steps.notice.outputs.notify == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') && steps.install.outcome == 'success' && vars.POE_FILTER_UPDATES_ENABLED == 'true' }}
         id: poe
