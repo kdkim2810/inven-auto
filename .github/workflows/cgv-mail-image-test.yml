@@ -22,7 +22,8 @@ jobs:
           sudo apt-get install -y fonts-nanum fonts-noto-cjk
       - name: Render PNG and send plain-text email with PNG attachment (no HTML)
         env:
-          GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
-          GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
           GMAIL_TO: ${{ secrets.GMAIL_TO }}
         run: python scripts/cgv_mail_image_test.py
