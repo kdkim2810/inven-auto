@@ -10,7 +10,8 @@ from pathlib import Path
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from mail_report import Section, render_html, render_png
+from mail_report import Section, render_html
+from cgv_report_image import render_cgv_png
 
 BOOKING_PAGE = "https://cgv.co.kr/cnm/movieBook/movie"
 MOVIE_PAGE = "https://cgv.co.kr/cnm/cgvChart/movieChart/30001943"
@@ -450,10 +451,20 @@ def send_report(subject: str, plain: str, html_body: str, result: dict | None = 
                 "예매 미오픈으로 판정하지 않았습니다.",
             ]
             summary, section_status = "CGV 응답 확인 실패 · 미오픈으로 간주하지 않음", "failure"
-        section = Section(f"CGV 예매 현황 · {MOVIE_NAME}", section_status, summary, details)
-        render_png([section], "success" if status == "open" else section_status, f"{result.get('checked_at', '')} KST · CGV 실시간 예매 조회", image_path)
+        render_cgv_png(
+            output=image_path,
+            movie_name=MOVIE_NAME,
+            status=status,
+            show_date_label="{}년 {}월 {}일".format(SHOW_DATE[:4], SHOW_DATE[4:6], SHOW_DATE[6:]),
+            checked_at=result.get("checked_at", "확인 시각 없음") + " KST",
+            showtimes=result.get("ilsan_showtimes", []),
+            nationwide_summary=summary,
+            message=summary,
+        )
 
-    sender = "gmail_relay_send.py" if os.getenv("GMAIL_RELAY_URL", "").strip() and os.getenv("GMAIL_RELAY_TOKEN", "").strip() else "gmail_send.py"
+    # CGV mail must always use the direct Gmail API MIME builder. In image-only
+    # mode it creates multipart/mixed with text/plain + image/png and no HTML.
+    sender = "gmail_send.py"
 
     subprocess.run(
         [
