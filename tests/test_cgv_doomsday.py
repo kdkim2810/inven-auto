@@ -158,8 +158,8 @@ class CgvDoomsdayTests(unittest.TestCase):
         self.assertEqual(fetch.call_args.args[0], "searchMovScnInfo")
         self.assertEqual(fetch.call_args.args[1]["scnYmd"], "20261203")
 
-    @patch("cgv_doomsday._fetch_with_curl_cffi")
-    def test_chrome_tls_transport_accepts_valid_cgv_json(self, request):
+    @patch("cgv_doomsday._fetch_with_node")
+    def test_node_undici_transport_accepts_valid_cgv_json(self, request):
         from cgv_doomsday import fetch_cgv_json
 
         request.return_value = {
@@ -171,7 +171,7 @@ class CgvDoomsdayTests(unittest.TestCase):
         request.assert_called_once()
 
     @patch("cgv_doomsday.fetch_cgv_json_via_browser")
-    @patch("cgv_doomsday._fetch_with_curl_cffi")
+    @patch("cgv_doomsday._fetch_with_node")
     def test_http_403_retries_inside_chromium_and_accepts_valid_json(self, request, browser):
         from cgv_doomsday import fetch_cgv_json
 
@@ -186,7 +186,7 @@ class CgvDoomsdayTests(unittest.TestCase):
         self.assertIn("/searchRegnList?", browser.call_args.args[0])
 
     @patch("cgv_doomsday.fetch_cgv_json_via_browser")
-    @patch("cgv_doomsday._fetch_with_curl_cffi")
+    @patch("cgv_doomsday._fetch_with_node")
     def test_http_403_and_browser_block_remain_query_error(self, request, browser):
         from cgv_doomsday import fetch_cgv_json
 
