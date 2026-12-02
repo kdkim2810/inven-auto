@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from cgv_report_image import render_cgv_png
 
 rows = [
@@ -42,10 +44,15 @@ text_path.write_text(
     encoding="utf-8",
 )
 
+sender = "gmail_relay_send.py" if (
+    __import__("os").getenv("GMAIL_RELAY_URL", "").strip()
+    and __import__("os").getenv("GMAIL_RELAY_TOKEN", "").strip()
+) else "gmail_send.py"
+
 subprocess.run(
     [
         sys.executable,
-        "gmail_send.py",
+        sender,
         "--text", str(text_path),
         "--image", str(image),
         "--image-only",
