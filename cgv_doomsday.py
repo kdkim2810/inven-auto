@@ -434,6 +434,7 @@ def send_report(subject: str, plain: str, html_body: str, result: dict | None = 
                 f"등록 극장: {result.get('theater_count', 0)}곳",
                 *[f"{region['name']}: {region['schedule_count']}회" for region in result.get("regions", [])],
                 f"개봉 예정일: {RELEASE_DATE}",
+                "일산점 상세 조회일: {}-{}-{}".format(SHOW_DATE[:4], SHOW_DATE[4:6], SHOW_DATE[6:]),
                 f"확인 시각: {result.get('checked_at', '확인 시각 없음')} (한국시간)",
                 *[f"일산 {x['date_label']} {x['start']}–{x['end']} · {x['screen']} · 잔여 {x['remaining_seats']}/{x['total_seats']}" for x in result.get("ilsan_showtimes", [])],
             ]
