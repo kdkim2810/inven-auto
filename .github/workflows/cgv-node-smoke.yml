@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   verify-cgv-api:
-    runs-on: ubuntu-24.04
+    runs-on: windows-latest
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v6
