@@ -121,6 +121,10 @@ jobs:
           missing = [name for name in required if name not in report]
           if missing:
               raise SystemExit(f"Missing report sections: {missing}")
+          if "**주사위:** 무료 0회" in report or "#### 이번 실행 보상" in report:
+              raise SystemExit("Raw read-only report still contains reward/roll defaults")
+          if "읽기 전용 점검" not in report:
+              raise SystemExit("Raw read-only report is missing its safety scope")
           from mail_report import parse_report
           sections, _ = parse_report(report)
           inven = next(section for section in sections if "인벤" in section.title)
@@ -150,7 +154,7 @@ jobs:
             --text mail-preview/daily-report.txt \
             --html mail-preview/daily-report.html \
             --image mail-preview/daily-report.png \
-            --subject "[실운영 점검 E2E 전체기능] 인벤 · 해피대낙 · WoW · PoE · CGV 통합 보고서"
+            --subject "[실운영 점검 E2E 최종] 인벤 · 해피대낙 · WoW · PoE · CGV 통합 보고서"
 
       - name: Upload exact report image used in the email
         if: always()
