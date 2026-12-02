@@ -88,20 +88,22 @@ def summarize_regions(regions: list[dict]) -> dict:
 
 
 def fetch_cgv_json_via_browser(url: str) -> dict:
-    """Retry a Cloudflare-blocked API request inside a real Chromium page context."""
+    """Retry the public API from CGV’s actual cinema booking page context."""
     from playwright.sync_api import sync_playwright
 
-    ua = (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/131.0.0.0 Safari/537.36"
-    )
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
             headless=True,
             args=["--no-sandbox", "--disable-dev-shm-usage"],
         )
         try:
+            # Match the actual bundled Chromium version. A fixed Chrome 131
+            # UA on a newer Chromium build creates an inconsistent fingerprint.
+            ua = (
+                "Mozilla/5.0 (X11; Linux x86_64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                f"Chrome/{browser.version} Safari/537.36"
+            )
             context = browser.new_context(
                 locale="ko-KR",
                 timezone_id="Asia/Seoul",
@@ -110,9 +112,9 @@ def fetch_cgv_json_via_browser(url: str) -> dict:
             )
             page = context.new_page()
             page.goto(
-                "https://cgv.co.kr/cnm/movieBook/movie",
+                "https://cgv.co.kr/cnm/movieBook/cinema",
                 wait_until="domcontentloaded",
-                timeout=30000,
+                timeout=45000,
             )
             result = page.evaluate(
                 """async (url) => {
