@@ -36,9 +36,7 @@ jobs:
           python-version: '3.12'
           cache: pip
       - name: Install CGV monitor dependencies
-        run: |
-          python -m pip install -r requirements.txt
-          python -m playwright install --with-deps chromium
+        run: python -m pip install -r requirements.txt
       - name: Check CGV and email the result
         env:
           GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
