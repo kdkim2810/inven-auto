@@ -14,9 +14,10 @@ BOOKING_PAGE = "https://cgv.co.kr/cnm/movieBook/movie"
 MOVIE_PAGE = "https://cgv.co.kr/cnm/cgvChart/movieChart/30001943"
 API_BASE = "https://cgv.co.kr/api/v1/booking"
 COMPANY_CODE = "A420"
-MOVIE_NO = "30001943"
-MOVIE_NAME = "어벤져스-둠스데이"
-RELEASE_DATE = "2026년 12월 16일"
+MOVIE_NO = os.getenv("CGV_MOVIE_NO", "30001943").strip()
+MOVIE_NAME = os.getenv("CGV_MOVIE_NAME", "어벤져스-둠스데이").strip()
+RELEASE_DATE = os.getenv("CGV_RELEASE_DATE", "2026년 12월 16일").strip()
+MOVIE_PAGE = f"https://cgv.co.kr/cnm/cgvChart/movieChart/{MOVIE_NO}"
 KST = ZoneInfo("Asia/Seoul")
 
 
