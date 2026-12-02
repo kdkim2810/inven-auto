@@ -1,8 +1,9 @@
-name: CGV Node transport smoke test
+name: CGV API transport smoke test
 on:
   push:
     paths:
-      - "scripts/cgv_fetch.mjs"
+      - "scripts/cgv_curl_smoke.py"
+      - "cgv_doomsday.py"
       - ".github/workflows/cgv-node-smoke.yml"
   workflow_dispatch:
 permissions:
@@ -13,31 +14,10 @@ jobs:
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-python@v5
         with:
-          node-version: '22'
+          python-version: '3.12'
+      - name: Install curl_cffi
+        run: python -m pip install "curl_cffi>=0.13.0"
       - name: Verify live CGV JSON endpoints
-        run: |
-          set -euo pipefail
-          fetch_json() {
-            local name="$1"
-            local url="$2"
-            local output
-            output="$(node scripts/cgv_fetch.mjs "$url")"
-            printf '%s\n' "$output" | node -e '
-              let raw = "";
-              process.stdin.on("data", d => raw += d);
-              process.stdin.on("end", () => {
-                const r = JSON.parse(raw);
-                if (r.httpStatus !== 200 || !r.body || r.body.statusCode !== 0 || !Array.isArray(r.body.data)) {
-                  console.error(JSON.stringify({httpStatus:r.httpStatus, preview:r.preview, body:r.body}));
-                  process.exit(1);
-                }
-                console.log(JSON.stringify({httpStatus:r.httpStatus, transport:r.transport, count:r.body.data.length}));
-              });
-            '
-            echo "Verified: $name"
-          }
-          fetch_json "Avengers nationwide regions" "https://cgv.co.kr/api/v1/booking/searchRegnList?coCd=A420&movNo=30001943&srchKwrd="
-          fetch_json "Avengers Ilsan 2026-12-16" "https://cgv.co.kr/api/v1/booking/searchSchByMov?coCd=A420&siteNo=0054&scnYmd=20261216&movNo=30001943&rtctlScopCd=08"
-          fetch_json "Snowfall Ilsan 2026-12-03 control" "https://cgv.co.kr/api/v1/booking/searchSchByMov?coCd=A420&siteNo=0054&scnYmd=20261203&movNo=30001643&rtctlScopCd=08"
+        run: python scripts/cgv_curl_smoke.py
