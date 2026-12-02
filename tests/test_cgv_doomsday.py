@@ -5,7 +5,7 @@ from email.parser import BytesParser
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from cgv_doomsday import CgvCheckError, build_report, fetch_ilsan_showtimes, summarize_regions
 from mail_report import Section
@@ -124,39 +124,58 @@ class CgvDoomsdayTests(unittest.TestCase):
         self.assertIn("조회 오류", plain)
         self.assertIn("cid:daily-report", html_body)
 
-    @patch("cgv_doomsday.fetch_cgv_json")
-    def test_ilsan_showtime_parsing_filters_exact_movie_and_keeps_times(self, fetch):
-        fetch.side_effect = [
-            [
-                {
-                    "movNo": "30001811",
-                    "scnsrtTm": "1450",
-                    "scnendTm": "1647",
-                    "scnsNm": "1관 (리클라이너,Laser)",
-                    "movkndDsplNm": "2D",
-                    "frSeatCnt": "61",
-                    "stcnt": "64",
-                },
-                {
-                    "movNo": "30001943",
-                    "scnsrtTm": "1800",
-                    "scnendTm": "2000",
-                    "scnsNm": "2관",
-                    "frSeatCnt": "20",
-                    "stcnt": "100",
-                },
-            ],
-        ]
-        result = fetch_ilsan_showtimes("30001811", "20261203")
+    @patch("cgv_doomsday.urlopen")
+    def test_ilsan_showtime_parsing_filters_exact_movie_and_keeps_times(self, open_url):
+        payload = {
+            "success": True,
+            "data": {
+                "timetable": [
+                    {
+                        "movieCode": "30001943",
+                        "movieName": "어벤져스-둠스데이",
+                        "startTime": "14:50",
+                        "endTime": "16:47",
+                        "remainingSeats": 61,
+                        "totalSeats": 64,
+                    },
+                    {
+                        "movieCode": "30001811",
+                        "movieName": "다른 영화",
+                        "startTime": "18:00",
+                        "endTime": "20:00",
+                        "remainingSeats": 20,
+                        "totalSeats": 100,
+                    },
+                ]
+            },
+        }
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 200
+        response.read.return_value = json.dumps(payload).encode("utf-8")
+        open_url.return_value = response
+
+        result = fetch_ilsan_showtimes("30001943", "20261203")
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["start"], "14:50")
         self.assertEqual(result[0]["end"], "16:47")
-        self.assertEqual(result[0]["screen"], "1관 (리클라이너,Laser)")
+        self.assertEqual(result[0]["screen"], "상영관명 미제공")
         self.assertEqual(result[0]["remaining_seats"], 61)
         self.assertEqual(result[0]["total_seats"], 64)
-        self.assertEqual(fetch.call_count, 1)
-        self.assertEqual(fetch.call_args.args[0], "searchMovScnInfo")
-        self.assertEqual(fetch.call_args.args[1]["scnYmd"], "20261203")
+        request = open_url.call_args.args[0]
+        self.assertIn("playDate=20261203", request.full_url)
+        self.assertIn("theaterCode=0054", request.full_url)
+        self.assertNotIn("movieCode", request.full_url)
+
+    @patch("cgv_doomsday.urlopen")
+    def test_valid_empty_ilsan_schedule_is_not_an_api_error(self, open_url):
+        payload = {"success": True, "data": {"timetable": []}}
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 200
+        response.read.return_value = json.dumps(payload).encode("utf-8")
+        open_url.return_value = response
+        self.assertEqual(fetch_ilsan_showtimes("30001943", "20261216"), [])
 
     @patch("cgv_doomsday._fetch_with_node")
     def test_node_undici_transport_accepts_valid_cgv_json(self, request):
