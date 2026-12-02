@@ -123,7 +123,7 @@ class CgvDoomsdayTests(unittest.TestCase):
         self.assertIn("조회 오류", subject)
         self.assertIn("예매 미오픈으로 판정하지 않았습니다", plain)
         self.assertIn("조회 오류", plain)
-        self.assertIn("cid:daily-report", html_body)
+        self.assertIn("조회 오류", html_body)
 
     @patch("cgv_doomsday.urlopen")
     def test_ilsan_showtime_parsing_filters_exact_movie_and_keeps_times(self, open_url):
