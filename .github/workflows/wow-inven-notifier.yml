@@ -1,0 +1,52 @@
+name: WoW Inven notifier (split repository)
+run-name: "WoW Inven notifier · ${{ github.event_name }}"
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wow-inven-notifier
+  cancel-in-progress: false
+jobs:
+  notify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: kdkim2810/wow-auto
+          ref: main
+          path: wow-auto
+          token: ${{ secrets.AUTOMATION_REPO_TOKEN }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: wow-auto/requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r wow-auto/requirements.txt
+      - name: Run consolidated regression tests
+        working-directory: wow-auto
+        run: python -m unittest discover -s tests -v
+      - name: Run Inven notifier
+        id: notifier
+        continue-on-error: true
+        working-directory: wow-auto
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: python -u scraper.py
+      - name: Persist notifier state
+        if: always()
+        working-directory: wow-auto
+        run: bash save_state.sh last_id.txt fail_count.txt
+      - name: Report notifier result
+        if: always()
+        run: |
+          if [ "${{ steps.notifier.outcome }}" = "success" ]; then
+            echo "WoW Inven notifier completed."
+          else
+            echo "::warning::WoW Inven notifier failed; inspect the run log."
+          fi
