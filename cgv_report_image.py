@@ -146,7 +146,7 @@ def render_cgv_png(
         y += 68
 
     if nationwide_summary:
-        put(PAD + 28, panel_bottom - 54, nationwide_summary, small_font, MUTED)
+        put(PAD + 28, panel_bottom - 54, _fit(draw, nationwide_summary, small_font, WIDTH - 2 * PAD - 56), small_font, MUTED)
     else:
         put(PAD + 28, panel_bottom - 54, "CGV 공식 예매 정보 기준 · 일산점 시간표 우선 표시", small_font, MUTED)
 
