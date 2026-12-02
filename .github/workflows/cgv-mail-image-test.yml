@@ -1,8 +1,10 @@
 name: CGV rendered image mail test
 on:
+  workflow_dispatch:
   push:
     paths:
       - "scripts/cgv_mail_image_test.py"
+      - "cgv_report_image.py"
       - ".github/workflows/cgv-mail-image-test.yml"
 permissions:
   contents: read
