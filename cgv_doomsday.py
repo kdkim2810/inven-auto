@@ -295,7 +295,7 @@ def fetch_ilsan_showtimes(movie_no: str, show_date: str = SHOW_DATE) -> list[dic
     except ValueError as exc:
         raise CgvCheckError("CGV_SHOW_DATE는 YYYYMMDD 형식이어야 합니다.") from exc
     rows = fetch_cgv_json(
-        "searchMovScnInfo",
+        "searchSchByMov",
         {
             "coCd": COMPANY_CODE,
             "siteNo": "0054",
