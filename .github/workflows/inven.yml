@@ -212,24 +212,17 @@ jobs:
           sudo apt-get install -y fonts-nanum fonts-noto-cjk
           python3 mail_report.py --date-label "$(TZ=Asia/Seoul date +'%Y-%m-%d 일일 점검')"
 
-      - name: Send Gmail daily report via Apps Script relay
+      - name: Send Gmail daily report (multipart HTML + inline PNG)
         id: gmail
         if: ${{ always() && !cancelled() && steps.notice.outputs.notify == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') && steps.render.outcome == 'success' }}
         continue-on-error: true
         env:
-          GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
-          GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
           GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
           GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
           GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
           GMAIL_TO: ${{ secrets.GMAIL_TO }}
         run: |
-          if [ -n "$GMAIL_RELAY_URL" ] && [ -n "$GMAIL_RELAY_TOKEN" ]; then
-            python3 gmail_relay_send.py
-          else
-            echo "Apps Script relay not configured; retaining existing Gmail API sender."
-            python3 gmail_send.py
-          fi
+          python3 gmail_send.py
 
       - name: Acknowledge Gmail delivery
         if: ${{ always() && steps.gmail.outcome == 'success' && steps.daily.outputs.managed == 'true' }}
@@ -393,10 +386,11 @@ jobs:
           name: verified-exp-report
           path: mail-preview/daily-report.png
           retention-days: 2
-      - name: Send verified report once
+      - name: Send verified report once (Gmail API multipart)
         env:
-          GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
-          GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
           GMAIL_TO: ${{ secrets.GMAIL_TO }}
         run: |
-          python3 gmail_relay_send.py --text mail-preview/daily-report.txt --html mail-preview/daily-report.html --image mail-preview/daily-report.png --subject "인벤 · WoW · PoE 전체 자동화 보고 (경험치 표시 확인본)"
+          python3 gmail_send.py --text mail-preview/daily-report.txt --html mail-preview/daily-report.html --image mail-preview/daily-report.png --subject "[테스트 데이터] 인벤 · WoW · PoE HTML/이미지 렌더링 확인"
