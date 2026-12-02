@@ -139,16 +139,21 @@ class CgvDoomsdayTests(unittest.TestCase):
                     "stcnt": "100",
                 },
             ],
-            *[[] for _ in range(6)],
         ]
-        result = fetch_ilsan_showtimes("30001811", days=7)
+        result = fetch_ilsan_showtimes("30001811", "20261203")
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["start"], "14:50")
         self.assertEqual(result[0]["end"], "16:47")
         self.assertEqual(result[0]["screen"], "1관 (리클라이너,Laser)")
         self.assertEqual(result[0]["remaining_seats"], 61)
         self.assertEqual(result[0]["total_seats"], 64)
-        self.assertEqual(fetch.call_count, 7)
+        self.assertEqual(fetch.call_count, 1)
+        self.assertEqual(fetch.call_args.args[0], "searchMovScnInfo")
+        self.assertEqual(fetch.call_args.args[1]["scnYmd"], "20261203")
+
+    def test_invalid_show_date_is_rejected(self):
+        with self.assertRaises(CgvCheckError):
+            fetch_ilsan_showtimes("30001811", "2026-12-03")
 
     def test_open_report_includes_ilsan_times_and_booking_available_wording(self):
         item = {
