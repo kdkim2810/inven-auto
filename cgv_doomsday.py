@@ -462,9 +462,12 @@ def send_report(subject: str, plain: str, html_body: str, result: dict | None = 
             message=summary,
         )
 
-    # CGV mail must always use the direct Gmail API MIME builder. In image-only
-    # mode it creates multipart/mixed with text/plain + image/png and no HTML.
-    sender = "gmail_send.py"
+    # Prefer the repository's deployed Apps Script relay when configured.
+    # --image-only makes the relay send text/plain + PNG attachment with no HTML.
+    sender = "gmail_relay_send.py" if (
+        os.getenv("GMAIL_RELAY_URL", "").strip()
+        and os.getenv("GMAIL_RELAY_TOKEN", "").strip()
+    ) else "gmail_send.py"
 
     subprocess.run(
         [
