@@ -621,6 +621,7 @@ def main():
     parser.add_argument('--free-only', action='store_true')
     args = parser.parse_args()
     report = base_report()
+    report['check_only'] = args.check_only
     browser = context = bot = None
     try:
         report['phase'] = '실행용 브라우저 시작'
