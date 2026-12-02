@@ -168,6 +168,38 @@ class CgvDoomsdayTests(unittest.TestCase):
         self.assertIn("theaterCode=0054", request.full_url)
         self.assertNotIn("movieCode", request.full_url)
 
+    @patch("cgv_doomsday.time.sleep")
+    @patch("cgv_doomsday.urlopen")
+    def test_branch_timetable_retries_transient_failure_then_succeeds(self, open_url, sleep):
+        from cgv_doomsday import fetch_branch_showtimes
+
+        payload = {"success": True, "data": {"timetable": [{
+            "movieCode": "30001943", "startTime": "1900", "endTime": "2100",
+            "remainingSeats": 20, "totalSeats": 100,
+        }]}}
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 200
+        response.read.return_value = json.dumps(payload).encode("utf-8")
+        open_url.side_effect = [TimeoutError("temporary timeout"), response]
+
+        rows = fetch_branch_showtimes("30001943", "20261216", "0054")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["start"], "19:00")
+        self.assertEqual(open_url.call_count, 2)
+        sleep.assert_called_once_with(2)
+
+    @patch("cgv_doomsday.time.sleep")
+    @patch("cgv_doomsday.urlopen")
+    def test_branch_timetable_reports_failure_only_after_three_attempts(self, open_url, sleep):
+        from cgv_doomsday import fetch_branch_showtimes
+
+        open_url.side_effect = TimeoutError("relay unavailable")
+        with self.assertRaisesRegex(CgvCheckError, "3회 모두 실패"):
+            fetch_branch_showtimes("30001943", "20261216", "0054")
+        self.assertEqual(open_url.call_count, 3)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [2, 5])
+
     @patch("cgv_doomsday.urlopen")
     def test_valid_empty_ilsan_schedule_is_not_an_api_error(self, open_url):
         payload = {"success": True, "data": {"timetable": []}}
