@@ -10,9 +10,9 @@ Fine-grained personal access token 설정:
 - Resource owner: `kdkim2810`
 - Repository access: Only select repositories
 - 선택 저장소: `wow-auto`, `cgv-monitor`, `poe-auto`
-- Repository permissions → Contents: Read and write
+- Repository permissions → Contents: Read-only
 
-WoW 알리미와 토큰 모니터가 `wow-auto`의 중복 방지 상태 파일을 갱신하므로 Contents 쓰기 권한이 필요합니다. 이 토큰은 세 저장소만 대상으로 제한합니다.
+세 저장소의 코드를 중앙 실행기가 체크아웃하는 용도입니다. WoW 알리미·토큰 모니터의 실행 상태는 새 저장소에 커밋하지 않고 중앙 저장소의 GitHub Actions Cache에 보관합니다. 이 토큰은 세 저장소만 대상으로 제한합니다.
 
 토큰 생성: https://github.com/settings/personal-access-tokens/new
 
