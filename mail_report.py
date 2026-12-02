@@ -119,6 +119,17 @@ def parse_report(markdown: str):
             status = "warning" if any(x in text for x in ("확인 필요", "불일치", "확인 불가", "로그 없음")) else "success"
             summary = next((x for x in clean if "PC 백업" in x), "PC 백업 결과")
             details = values(lines, ("처리:", "검사:", "Drive 파일 대조:", "다음 조치:"))
+        elif "cgv" in title.lower() or "CGV" in title:
+            if "CGV 응답 확인 실패" in text or "오류 유형:" in text:
+                status = "failure"
+                summary = "CGV 조회 오류 · 예매 미오픈으로 간주하지 않음"
+            elif "예매 등록" in text:
+                status = "available"
+                summary = next((x for x in clean if "예매 등록" in x), "CGV 예매 등록 확인")
+            else:
+                status = "warning"
+                summary = next((x for x in clean if "상태:" in x), "상영 회차 미확인")
+            details = clean[1:13]
         elif "해피대낙" in title:
             rows = []
             for line in lines:
@@ -154,7 +165,7 @@ def parse_report(markdown: str):
             status = "warning" if any(x in text for x in ("확인 필요", "실패", "오류")) else "success"
             summary = clean[0] if clean else "결과 확인"
             details = clean[1:7]
-        detail_limit = 16 if ("인벤" in title or "출석" in title) else (10 if ("poe" in title.lower() or "필터" in title) else 7)
+        detail_limit = 16 if ("인벤" in title or "출석" in title) else (12 if "CGV" in title else (10 if ("poe" in title.lower() or "필터" in title) else 7))
         sections.append(Section(title, status, summary, details[:detail_limit]))
 
     if not sections:
@@ -223,6 +234,8 @@ def render_png(sections, overall, date_label, output: Path):
         title = section.title.lower()
         if "해피대낙" in section.title:
             return "해피대낙"
+        if "CGV" in section.title:
+            return "CGV 예매"
         if "인벤" in section.title or "출석" in section.title:
             return "인벤 출석·마블"
         if "백업" in section.title or "wow" in title:
