@@ -158,6 +158,43 @@ class CgvDoomsdayTests(unittest.TestCase):
         self.assertEqual(fetch.call_args.args[0], "searchMovScnInfo")
         self.assertEqual(fetch.call_args.args[1]["scnYmd"], "20261203")
 
+    @patch("cgv_doomsday.fetch_cgv_json_via_browser")
+    @patch("cgv_doomsday.subprocess.run")
+    def test_http_403_retries_inside_chromium_and_accepts_valid_json(self, run, browser):
+        import json
+        from types import SimpleNamespace
+        from cgv_doomsday import fetch_cgv_json
+
+        run.return_value = SimpleNamespace(
+            returncode=0,
+            stdout=json.dumps({"httpStatus": 403, "body": None, "preview": "blocked"}),
+            stderr="",
+        )
+        browser.return_value = {
+            "httpStatus": 200,
+            "body": {"statusCode": 0, "data": [{"regnGrpNm": "서울", "schdCnt": "1"}]},
+        }
+        result = fetch_cgv_json("searchRegnList", {"coCd": "A420"})
+        self.assertEqual(result, [{"regnGrpNm": "서울", "schdCnt": "1"}])
+        browser.assert_called_once()
+        self.assertIn("/searchRegnList?", browser.call_args.args[0])
+
+    @patch("cgv_doomsday.fetch_cgv_json_via_browser")
+    @patch("cgv_doomsday.subprocess.run")
+    def test_http_403_and_browser_block_remain_query_error(self, run, browser):
+        import json
+        from types import SimpleNamespace
+        from cgv_doomsday import fetch_cgv_json
+
+        run.return_value = SimpleNamespace(
+            returncode=0,
+            stdout=json.dumps({"httpStatus": 403, "body": None, "preview": "blocked"}),
+            stderr="",
+        )
+        browser.return_value = {"httpStatus": 403, "body": None}
+        with self.assertRaisesRegex(CgvCheckError, "브라우저 재조회도 실패"):
+            fetch_cgv_json("searchRegnList", {"coCd": "A420"})
+
     def test_invalid_show_date_is_rejected(self):
         with self.assertRaises(CgvCheckError):
             fetch_ilsan_showtimes("30001811", "2026-12-03")
