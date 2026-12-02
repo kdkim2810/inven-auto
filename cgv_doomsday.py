@@ -109,6 +109,11 @@ def fetch_cgv_json_via_browser(url: str) -> dict:
             launch_options["executable_path"] = chrome_path
         browser = playwright.chromium.launch(**launch_options)
         try:
+            print(
+                "CGV browser transport:",
+                chrome_path or "Playwright Chromium",
+                browser.version,
+            )
             # Derive the UA from the actual browser binary, never a stale fixed version.
             ua = (
                 "Mozilla/5.0 (X11; Linux x86_64) "
@@ -213,6 +218,11 @@ def fetch_cgv_json(endpoint: str, params: dict) -> list:
                     browser_result.get("httpStatus", "응답 없음")
                     if isinstance(browser_result, dict) else "응답 형식 오류"
                 )
+                if isinstance(browser_result, dict):
+                    print(
+                        "CGV browser response preview:",
+                        str(browser_result.get("preview", ""))[:240],
+                    )
                 raise CgvCheckError(
                     f"CGV Chrome TLS 요청 및 브라우저 재조회가 모두 실패했습니다 (HTTP {browser_status})."
                 )
@@ -224,6 +234,7 @@ def fetch_cgv_json(endpoint: str, params: dict) -> list:
             ) from exc
 
     if result.get("httpStatus") != 200:
+        print("CGV primary response preview:", str(result.get("preview", ""))[:240])
         detail = result.get("httpStatus", result.get("error", "응답 없음"))
         raise CgvCheckError(f"CGV 예매 조회 HTTP 오류 ({detail}).")
     body = result.get("body")
