@@ -65,6 +65,23 @@ jobs:
           INVEN_NICKNAME: ${{ vars.INVEN_NICKNAME || '활강' }}
         run: python main.py --check-only
 
+      - name: Run Happy session and account check without posting a review
+        id: happy
+        continue-on-error: true
+        env:
+          HAPPY_GOOGLE_EMAIL: ${{ secrets.HAPPY_GOOGLE_EMAIL }}
+          HAPPY_GOOGLE_PASSWORD: ${{ secrets.HAPPY_GOOGLE_PASSWORD }}
+          HAPPY_SESSION_ENCRYPTED: ${{ secrets.HAPPY_SESSION_ENCRYPTED }}
+          HAPPY_STORAGE_STATE_RAW: ${{ secrets.HAPPY_STORAGE_STATE_RAW }}
+          HAPPY_ALLOW_GOOGLE_LOGIN: "false"
+        run: |
+          python happy.py --check || true
+          if test -s happy-report.md; then
+            cat happy-report.md >> notification-report.md
+          else
+            printf '\\n#### 해피대낙 후기\\n\\n- 확인 불가 (읽기 전용 세션 점검 프로그램 오류)\\n' >> notification-report.md
+          fi
+
       - name: Append current WoW backup verification
         id: wow
         continue-on-error: true
@@ -133,7 +150,7 @@ jobs:
             --text mail-preview/daily-report.txt \
             --html mail-preview/daily-report.html \
             --image mail-preview/daily-report.png \
-            --subject "[실운영 점검 E2E 개선본] 인벤 · WoW · PoE · CGV 통합 보고서"
+            --subject "[실운영 점검 E2E 전체기능] 인벤 · 해피대낙 · WoW · PoE · CGV 통합 보고서"
 
       - name: Upload exact report image used in the email
         if: always()
