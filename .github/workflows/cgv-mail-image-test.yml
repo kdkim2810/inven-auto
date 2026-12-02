@@ -5,6 +5,8 @@ on:
     paths:
       - "scripts/cgv_mail_image_test.py"
       - "cgv_report_image.py"
+      - "gmail_relay_send.py"
+      - "gmail_send.py"
       - ".github/workflows/cgv-mail-image-test.yml"
 permissions:
   contents: read
