@@ -217,12 +217,11 @@ jobs:
         if: ${{ always() && !cancelled() && steps.notice.outputs.notify == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') && steps.render.outcome == 'success' }}
         continue-on-error: true
         env:
-          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
-          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
-          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
+          GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
           GMAIL_TO: ${{ secrets.GMAIL_TO }}
         run: |
-          python3 gmail_send.py
+          python3 gmail_relay_send.py
 
       - name: Acknowledge Gmail delivery
         if: ${{ always() && steps.gmail.outcome == 'success' && steps.daily.outputs.managed == 'true' }}
@@ -386,11 +385,10 @@ jobs:
           name: verified-exp-report
           path: mail-preview/daily-report.png
           retention-days: 2
-      - name: Send verified report once (Gmail API multipart)
+      - name: Send verified report once (Apps Script relay + inline PNG)
         env:
-          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
-          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
-          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
+          GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
           GMAIL_TO: ${{ secrets.GMAIL_TO }}
         run: |
-          python3 gmail_send.py --text mail-preview/daily-report.txt --html mail-preview/daily-report.html --image mail-preview/daily-report.png --subject "[테스트 데이터] 인벤 · WoW · PoE HTML/이미지 렌더링 확인"
+          python3 gmail_relay_send.py --text mail-preview/daily-report.txt --html mail-preview/daily-report.html --image mail-preview/daily-report.png --subject "[테스트 데이터] 인벤 · WoW · PoE HTML/이미지 렌더링 확인"
