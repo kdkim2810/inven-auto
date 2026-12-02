@@ -24,7 +24,7 @@ jobs:
   cgv-doomsday:
     # cron-job.org dispatches this workflow with mode=full at 08:00 and 20:00 KST.
     # This job is independent of the Inven daily gate, so the evening check is not skipped.
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode != 'mail_test' && !startsWith(inputs.mode, 'notify_') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     permissions:
