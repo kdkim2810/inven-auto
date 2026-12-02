@@ -185,17 +185,9 @@ def _fetch_with_curl_cffi(url: str) -> dict:
         "Cache-Control": "no-cache",
         "Pragma": "no-cache",
     }
+    # Match the known-good CGV watcher transport exactly: direct API GET,
+    # one persistent curl_cffi Chrome-impersonated session, no homepage probe.
     with curl_requests.Session(impersonate="chrome") as session:
-        # Establish the same first-party session a visitor gets before querying
-        # the public, read-only booking endpoint.
-        try:
-            session.get(
-                "https://cgv.co.kr/",
-                headers={"Accept-Language": headers["Accept-Language"]},
-                timeout=20,
-            )
-        except Exception:
-            pass
         response = session.get(url, headers=headers, timeout=25)
         try:
             body = response.json()
@@ -234,11 +226,11 @@ def fetch_cgv_json(endpoint: str, params: dict) -> list:
     url = f"{API_BASE}/{endpoint}?{query}"
 
     try:
-        result = _fetch_with_node(url)
-    except Exception as node_exc:
-        print(f"CGV Node transport failed: {type(node_exc).__name__}: {node_exc}")
+        result = _fetch_with_curl_cffi(url)
+    except Exception as curl_exc:
+        print(f"CGV curl_cffi transport failed: {type(curl_exc).__name__}: {curl_exc}")
         try:
-            result = _fetch_with_curl_cffi(url)
+            result = _fetch_with_node(url)
         except Exception as exc:
             result = {"error": f"{type(exc).__name__}: {exc}"}
 
