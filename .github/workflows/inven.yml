@@ -37,9 +37,6 @@ jobs:
       FORCE_RUN: ${{ inputs.force_run || false }}
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - name: Decide daily attempt
         id: daily
         env:
