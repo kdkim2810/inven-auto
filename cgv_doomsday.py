@@ -19,6 +19,7 @@ COMPANY_CODE = "A420"
 MOVIE_NO = os.getenv("CGV_MOVIE_NO", "30001943").strip()
 MOVIE_NAME = os.getenv("CGV_MOVIE_NAME", "어벤져스-둠스데이").strip()
 RELEASE_DATE = os.getenv("CGV_RELEASE_DATE", "2026년 12월 16일").strip()
+SHOW_DATE = os.getenv("CGV_SHOW_DATE", "20261216").strip()
 MOVIE_PAGE = f"https://cgv.co.kr/cnm/cgvChart/movieChart/{MOVIE_NO}"
 KST = ZoneInfo("Asia/Seoul")
 
@@ -183,45 +184,46 @@ main().catch(error => {
     return data
 
 
-def fetch_ilsan_showtimes(movie_no: str, days: int = 7) -> list[dict]:
-    """Fetch up to seven days of showtimes for the selected movie at CGV Ilsan."""
-    today = now_kst().date()
+def fetch_ilsan_showtimes(movie_no: str, show_date: str = SHOW_DATE) -> list[dict]:
+    """Fetch showtimes for one explicitly selected calendar date at CGV Ilsan."""
+    try:
+        target = datetime.strptime(show_date, "%Y%m%d").date()
+    except ValueError as exc:
+        raise CgvCheckError("CGV_SHOW_DATE는 YYYYMMDD 형식이어야 합니다.") from exc
+    rows = fetch_cgv_json(
+        "searchMovScnInfo",
+        {
+            "coCd": COMPANY_CODE,
+            "siteNo": "0054",
+            "scnYmd": target.strftime("%Y%m%d"),
+            "rtctlScopCd": "08",
+        },
+    )
     showtimes = []
-    for offset in range(days):
-        target = today + timedelta(days=offset)
-        rows = fetch_cgv_json(
-            "searchMovScnInfo",
-            {
-                "coCd": COMPANY_CODE,
-                "siteNo": "0054",
-                "scnYmd": target.strftime("%Y%m%d"),
-                "rtctlScopCd": "08",
-            },
-        )
-        for row in rows:
-            if str(row.get("movNo") or "") != str(movie_no):
-                continue
-            try:
-                start = str(row.get("scnsrtTm") or "")
-                end = str(row.get("scnendTm") or "")
-                if len(start) != 4 or len(end) != 4:
-                    raise ValueError("invalid time")
-                remaining = int(row.get("frSeatCnt") or 0)
-                capacity = int(row.get("stcnt") or 0)
-            except (TypeError, ValueError) as exc:
-                raise CgvCheckError("CGV 일산 상영 시간표 데이터 형식이 변경되었습니다.") from exc
-            showtimes.append({
-                "date": target.strftime("%Y-%m-%d"),
-                "date_label": target.strftime("%m/%d"),
-                "start": f"{start[:2]}:{start[2:]}",
-                "end": f"{end[:2]}:{end[2:]}",
-                "screen": str(row.get("scnsNm") or "상영관 정보 없음"),
-                "format": str(row.get("movkndDsplNm") or ""),
-                "remaining_seats": remaining,
-                "total_seats": capacity,
-                "movie_no": str(row.get("movNo") or ""),
-            })
-    return sorted(showtimes, key=lambda item: (item["date"], item["start"], item["screen"]))
+    for row in rows:
+        if str(row.get("movNo") or "") != str(movie_no):
+            continue
+        try:
+            start = str(row.get("scnsrtTm") or "")
+            end = str(row.get("scnendTm") or "")
+            if len(start) != 4 or len(end) != 4:
+                raise ValueError("invalid time")
+            remaining = int(row.get("frSeatCnt") or 0)
+            capacity = int(row.get("stcnt") or 0)
+        except (TypeError, ValueError) as exc:
+            raise CgvCheckError("CGV 일산 상영 시간표 데이터 형식이 변경되었습니다.") from exc
+        showtimes.append({
+            "date": target.strftime("%Y-%m-%d"),
+            "date_label": target.strftime("%m/%d"),
+            "start": "{}:{}".format(start[:2], start[2:]),
+            "end": "{}:{}".format(end[:2], end[2:]),
+            "screen": str(row.get("scnsNm") or "상영관 정보 없음"),
+            "format": str(row.get("movkndDsplNm") or ""),
+            "remaining_seats": remaining,
+            "total_seats": capacity,
+            "movie_no": str(row.get("movNo") or ""),
+        })
+    return sorted(showtimes, key=lambda item: (item["start"], item["screen"]))
 
 
 def check_cgv() -> dict:
@@ -235,11 +237,12 @@ def check_cgv() -> dict:
         },
     )
     summary = summarize_regions(regions)
-    ilsan = fetch_ilsan_showtimes(MOVIE_NO, days=7)
+    ilsan = fetch_ilsan_showtimes(MOVIE_NO, SHOW_DATE)
     return {
         "status": "open" if summary["is_open"] else "not_open",
         "checked_at": now_kst().strftime("%Y-%m-%d %H:%M:%S"),
         "ilsan_showtimes": ilsan,
+        "show_date": SHOW_DATE,
         **summary,
     }
 
@@ -286,7 +289,7 @@ def build_report(result: dict) -> tuple[str, str, str]:
             lines.append(
                 f"- {region['name']}: 회차 {region['schedule_count']}개{detail}"
             )
-        lines += ["", "[CGV 일산점 상영 시간표]"]
+        lines += ["", "[CGV 일산점 {}-{}-{} 상영 시간표]".format(SHOW_DATE[:4], SHOW_DATE[4:6], SHOW_DATE[6:])]
         ilsan_rows = result.get("ilsan_showtimes", [])
         if ilsan_rows:
             for item in ilsan_rows:
@@ -295,7 +298,7 @@ def build_report(result: dict) -> tuple[str, str, str]:
                     f"잔여 {item['remaining_seats']}/{item['total_seats']}"
                 )
         else:
-            lines.append("- 향후 7일 내 해당 영화의 일산점 상영 회차가 없습니다.")
+            lines.append("- 해당 조회일에 해당 영화의 일산점 상영 회차가 없습니다.")
         lines += ["", "CGV 예매 페이지에서 최신 좌석과 예매 상태를 확인하세요."]
     elif status == "not_open":
         lines += [
@@ -422,7 +425,6 @@ def write_step_summary(result: dict, plain: str) -> None:
 
 def send_report(subject: str, plain: str, html_body: str, result: dict | None = None) -> None:
     Path("cgv-doomsday-mail.txt").write_text(plain, encoding="utf-8")
-    Path("cgv-doomsday-mail.html").write_text(html_body, encoding="utf-8")
     image_path = Path("cgv-doomsday-mail.png")
     if result is not None:
         status = result.get("status")
@@ -450,18 +452,15 @@ def send_report(subject: str, plain: str, html_body: str, result: dict | None = 
         section = Section(f"CGV 예매 현황 · {MOVIE_NAME}", section_status, summary, details)
         render_png([section], "success" if status == "open" else section_status, f"{result.get('checked_at', '')} KST · CGV 실시간 예매 조회", image_path)
 
-    if os.getenv("GMAIL_RELAY_URL", "").strip() and os.getenv("GMAIL_RELAY_TOKEN", "").strip():
-        sender = "gmail_relay_send.py"
-    else:
-        sender = "gmail_send.py"
+    sender = "gmail_send.py"
 
     subprocess.run(
         [
             sys.executable,
             sender,
             "--text", "cgv-doomsday-mail.txt",
-            "--html", "cgv-doomsday-mail.html",
             "--image", image_path,
+            "--image-only",
             "--subject", subject,
         ],
         check=True,
