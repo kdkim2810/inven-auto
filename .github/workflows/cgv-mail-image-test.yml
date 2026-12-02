@@ -6,6 +6,7 @@ on:
       - "scripts/cgv_mail_image_test.py"
       - "cgv_report_image.py"
       - "cgv_doomsday.py"
+      - "requirements.txt"
       - "mail_report.py"
       - "gmail_relay_send.py"
       - "gmail_send.py"
