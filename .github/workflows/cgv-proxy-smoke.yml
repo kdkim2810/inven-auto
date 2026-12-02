@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - "scripts/cgv_proxy_smoke.mjs"
+      - "cgv_doomsday.py"
       - ".github/workflows/cgv-proxy-smoke.yml"
   workflow_dispatch:
 permissions:
@@ -10,7 +11,7 @@ permissions:
 jobs:
   verify-public-relay:
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
@@ -18,3 +19,17 @@ jobs:
           node-version: '22'
       - name: Inspect public CGV relay results
         run: node scripts/cgv_proxy_smoke.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install production Python dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Verify Snowfall positive control through production monitor
+        env:
+          CGV_MOVIE_NO: '30001643'
+          CGV_MOVIE_NAME: '폭설'
+          CGV_SHOW_DATE: '20261203'
+        run: |
+          printf '# CGV positive control\n' > cgv-positive-control.md
+          python cgv_doomsday.py --append-to cgv-positive-control.md
+          grep -E '일산점 예매 가능|12/03|잔여' cgv-positive-control.md
