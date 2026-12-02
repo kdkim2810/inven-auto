@@ -10,6 +10,7 @@ from unittest.mock import patch
 from cgv_doomsday import CgvCheckError, build_report, fetch_ilsan_showtimes, summarize_regions
 from mail_report import Section
 from gmail_send import build_message
+from cgv_report_image import render_cgv_png
 
 
 class CgvDoomsdayTests(unittest.TestCase):
@@ -185,6 +186,31 @@ class CgvDoomsdayTests(unittest.TestCase):
 
     def test_available_badge_is_supported_by_shared_mail_renderer(self):
         self.assertEqual(Section("CGV", "available", "예매 가능", []).palette[2], "예매 가능")
+
+
+    def test_cgv_png_renderer_uses_fixed_grid_and_writes_valid_png(self):
+        with TemporaryDirectory() as directory:
+            output = Path(directory) / "cgv.png"
+            rows = [
+                {"start": "11:00", "end": "12:39", "screen": "4DX관 · 4DX 2D",
+                 "remaining_seats": 119, "total_seats": 120},
+                {"start": "19:40", "end": "21:19", "screen": "씨네앤포레 · Laser",
+                 "remaining_seats": 48, "total_seats": 48},
+            ]
+            render_cgv_png(
+                output=output,
+                movie_name="폭설",
+                status="open",
+                show_date_label="2026년 12월 3일",
+                checked_at="2026-12-02 21:00 KST",
+                showtimes=rows,
+                nationwide_summary="전국 예매 가능 · 607회 / 171개 극장",
+            )
+            from PIL import Image
+            with Image.open(output) as rendered:
+                self.assertEqual(rendered.format, "PNG")
+                self.assertEqual(rendered.width, 1000)
+                self.assertGreater(rendered.height, 700)
 
     def test_png_only_email_contains_no_html_part(self):
         with TemporaryDirectory() as directory:
