@@ -121,7 +121,9 @@ def parse_report(markdown: str):
             details = values(lines, ("처리:", "검사:", "Drive 파일 대조:", "다음 조치:"))
         elif "cgv" in title.lower() or "CGV" in title:
             if "CGV 응답 확인 실패" in text or "오류 유형:" in text:
-                status = "failure"
+                # CGV is an external enrichment source. Its outage should be
+                # visible as a warning without marking Inven/WoW/PoE tasks failed.
+                status = "warning"
                 summary = "CGV 조회 오류 · 예매 미오픈으로 간주하지 않음"
             elif "예매 등록" in text:
                 status = "available"
