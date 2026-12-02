@@ -22,9 +22,20 @@ concurrency:
 jobs:
   reconcile:
     runs-on: ubuntu-24.04
+    env:
+      HAS_SPLIT_REPO_TOKEN: ${{ secrets.AUTOMATION_REPO_TOKEN != '' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
+      - name: Checkout separated PoE source
+        if: env.HAS_SPLIT_REPO_TOKEN == 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: kdkim2810/poe-auto
+          ref: main
+          path: poe-auto
+          token: ${{ secrets.AUTOMATION_REPO_TOKEN }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -60,7 +71,7 @@ jobs:
           POE_DELIVERY_FILE_ID: ${{ vars.POE_DELIVERY_FILE_ID }}
         run: |
           set +e
-          python3 poe_filter_reconcile.py
+          if test -f poe-auto/poe_filter_reconcile.py; then python3 poe-auto/poe_filter_reconcile.py; else python3 poe_filter_reconcile.py; fi
           result=$?
           echo "exit_code=$result" >> "$GITHUB_OUTPUT"
           exit 0
