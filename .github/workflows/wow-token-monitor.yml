@@ -26,6 +26,12 @@ jobs:
           cache-dependency-path: wow-auto/requirements.txt
       - name: Install dependencies
         run: python -m pip install -r wow-auto/requirements.txt
+      - name: Restore token state
+        uses: actions/cache/restore@v4
+        with:
+          path: wow-auto/state.json
+          key: wow-token-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: wow-token-state-
       - name: Run consolidated regression tests
         working-directory: wow-auto
         run: python -m unittest discover -s tests -v
@@ -40,10 +46,12 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python -u monitor.py
-      - name: Persist token state
-        if: always()
-        working-directory: wow-auto
-        run: bash save_state.sh state.json
+      - name: Save token state
+        if: always() && hashFiles('wow-auto/state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: wow-auto/state.json
+          key: wow-token-state-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Report monitor result
         if: always()
         run: |
