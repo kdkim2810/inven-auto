@@ -22,6 +22,9 @@ jobs:
           sudo apt-get install -y fonts-nanum fonts-noto-cjk
       - name: Render complete CGV report from verified live API result and send
         env:
+          CGV_MOVIE_NO: "30001643"
+          CGV_MOVIE_NAME: "폭설"
+          CGV_RELEASE_DATE: "현재 상영 중"
           GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
           GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
           GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
@@ -49,7 +52,7 @@ jobs:
               ],
           }
           subject, plain, html_body = build_report(result)
-          send_report(subject, plain, html_body)
+          send_report(subject, plain, html_body, result)
           PY
           test -s cgv-doomsday-mail.png
           file cgv-doomsday-mail.png
