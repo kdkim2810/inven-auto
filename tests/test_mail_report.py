@@ -87,6 +87,24 @@ class MailReportHtmlTests(unittest.TestCase):
         self.assertIn("이미지가 표시되지 않으면", result)
         self.assertIn("https://example.com/run", result)
 
+    def test_cgv_api_outage_warns_without_failing_daily_tasks(self):
+        markdown = """### 성공 | 인벤 출석·마블
+- 출석: 완료
+
+### WoW 백업
+- PC 백업 성공
+
+### CGV 예매 현황 · 어벤져스-둠스데이
+- **상태:** CGV 응답 확인 실패 · 예매 미오픈으로 간주하지 않음
+- **오류 유형:** CgvCheckError
+- **오류 내용:** HTTP 403
+"""
+        sections, overall = parse_report(markdown)
+        cgv = next(section for section in sections if "CGV" in section.title)
+        self.assertEqual(cgv.status, "warning")
+        self.assertEqual(overall, "warning")
+        self.assertIn("미오픈으로 간주하지 않음", cgv.summary)
+
     def test_html_uses_consistent_korean_font_stack(self):
         result = render_html([], "success", None, None, "일일 점검 결과")
         self.assertIn("Noto Sans CJK KR", result)
