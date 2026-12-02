@@ -14,12 +14,21 @@ checks = [
      {"coCd":"A420","movNo":"30001943","srchKwrd":""}),
     ("Avengers Ilsan 2026-12-16", "searchMovScnInfo",
      {"coCd":"A420","siteNo":"0054","scnYmd":"20261216","rtctlScopCd":"08"}),
-    ("Snowfall Ilsan 2026-12-03 control", "searchSchByMov",
+    ("Snowfall Ilsan 2026-12-03 control", "searchMovScnInfo",
      {"coCd":"A420","siteNo":"0054","scnYmd":"20261203","rtctlScopCd":"08"}),
 ]
 with requests.Session(impersonate="chrome") as session:
     for name, endpoint, params in checks:
-        response = session.get(f"{BASE}/{endpoint}", params=params, headers=HEADERS, timeout=25)
+        headers = dict(HEADERS)
+        if endpoint == "searchMovScnInfo":
+            headers.update({
+                "Origin": "https://cgv.co.kr",
+                "Referer": "https://cgv.co.kr/cnm/movieBook/cinema",
+                "Sec-Fetch-Site": "same-origin",
+                "Sec-Fetch-Mode": "cors",
+                "Sec-Fetch-Dest": "empty",
+            })
+        response = session.get(f"{BASE}/{endpoint}", params=params, headers=headers, timeout=25)
         try:
             body = response.json()
         except Exception:
