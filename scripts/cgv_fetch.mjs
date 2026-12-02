@@ -35,6 +35,13 @@ async function main() {
       "accept-language": "ko-KR",
       "user-agent": ua
     };
+    if (url.includes("searchMovScnInfo")) {
+      headers.origin = "https://cgv.co.kr";
+      headers.referer = "https://cgv.co.kr/cnm/movieBook/cinema";
+      headers["sec-fetch-site"] = "same-origin";
+      headers["sec-fetch-mode"] = "cors";
+      headers["sec-fetch-dest"] = "empty";
+    }
     if (cookies.size) headers.cookie = [...cookies].map(([k,v]) => k + "=" + v).join("; ");
     response = await fetch(url, {headers, redirect:"follow", signal:AbortSignal.timeout(20000)});
     absorb(response.headers);
