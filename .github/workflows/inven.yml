@@ -82,8 +82,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: inven-exp-history.json
-          key: inven-exp-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: inven-exp-history-v1-
+          key: inven-exp-history-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: inven-exp-history-v2-
       - name: Initialize Inven EXP history
         if: ${{ steps.daily.outputs.run == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') && hashFiles('inven-exp-history.json') == '' }}
         run: printf '%s\n' '{"days":[]}' > inven-exp-history.json
@@ -152,7 +152,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: inven-exp-history.json
-          key: inven-exp-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          key: inven-exp-history-v2-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Prepare result report
         if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' }}
         env:
