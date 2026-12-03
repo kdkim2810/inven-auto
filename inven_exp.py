@@ -61,14 +61,18 @@ def normalize_history(history):
 
 def record_day(history, day, earned):
     """Aggregate verified before/after deltas; never record missing data as zero."""
+    normalized = normalize_history(history)
+    if isinstance(history, dict):
+        history.clear()
+        history.update(normalized)
+        normalized = history
     if earned is None or not isinstance(earned, int) or earned < 0:
-        return normalize_history(history)
+        return normalized
     try:
         date.fromisoformat(day)
     except (TypeError, ValueError):
-        return normalize_history(history)
-    history = normalize_history(history)
-    days = history["days"]
+        return normalized
+    days = normalized["days"]
     entry = next((item for item in days if item["date"] == day), None)
     if entry is None:
         entry = {"date": day, "xp": 0, "measurements": 0}
@@ -76,8 +80,8 @@ def record_day(history, day, earned):
     entry["xp"] += earned
     entry["measurements"] += 1
     days.sort(key=lambda item: item["date"])
-    history["days"] = days[-60:]
-    return history
+    normalized["days"] = days[-60:]
+    return normalized
 
 def forecast(history, today, remaining, window=7, minimum_days=3):
     """Use only verified daily reward deltas from the most recent recorded days."""
