@@ -81,14 +81,6 @@ jobs:
         run: |
           python -m pip install -r requirements.txt
           python -m playwright install --with-deps chromium
-      - name: Restore Inven EXP history
-        if: ${{ steps.daily.outputs.run == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') }}
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        with:
-          path: inven-exp-history.json
-          key: inven-exp-history-v2-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: inven-exp-history-v2-
       - name: Initialize Inven EXP history
         if: ${{ steps.daily.outputs.run == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') && hashFiles('inven-exp-history.json') == '' }}
         run: printf '%s\n' '{"days":[]}' > inven-exp-history.json
@@ -151,13 +143,6 @@ jobs:
         with:
           path: .private/session.enc
           key: happy-session-v1-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Save Inven EXP history
-        if: ${{ always() && steps.daily.outputs.run == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') && hashFiles('inven-exp-history.json') != '' }}
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: inven-exp-history.json
-          key: inven-exp-history-v2-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Prepare result report
         if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' }}
         env:
@@ -176,6 +161,13 @@ jobs:
       - name: Append Happy result
         if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') }}
         run: python happy.py --morning --append
+      - name: Reconcile workflow outcomes before finalizing daily state
+        if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' }}
+        env:
+          OUTCOME_INSTALL: ${{ steps.install.outcome }}
+          OUTCOME_CHECKS: ${{ steps.checks.outcome }}
+          OUTCOME_RUN: ${{ steps.run.outcome }}
+        run: python3 reporting.py --reconcile-workflow
       - name: Decide notification
         if: ${{ always() && !cancelled() && steps.daily.outcome == 'success' }}
         id: notice
@@ -245,7 +237,8 @@ jobs:
             daily-state.json
             notification-report.md
             notification-title.txt
-          retention-days: 30
+            inven-exp-history.json
+          retention-days: 90
           overwrite: true
 
       - name: Save sanitized result
@@ -267,6 +260,36 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh issue close "${{ github.event.issue.number }}" --reason completed
+
+      - name: Enforce final workflow conclusion
+        if: ${{ always() && !cancelled() && (steps.daily.outputs.run == 'true' || steps.daily.outputs.notify_only == 'true') }}
+        env:
+          RUN_MODE: ${{ env.RUN_MODE }}
+          RUN_REQUESTED: ${{ steps.daily.outputs.run }}
+          NOTICE_REQUIRED: ${{ steps.notice.outputs.notify }}
+          OUTCOME_INSTALL: ${{ steps.install.outcome }}
+          OUTCOME_CHECKS: ${{ steps.checks.outcome }}
+          OUTCOME_RUN: ${{ steps.run.outcome }}
+          OUTCOME_RENDER: ${{ steps.render.outcome }}
+          OUTCOME_GMAIL: ${{ steps.gmail.outcome }}
+        shell: bash
+        run: |
+          if [[ "$RUN_REQUESTED" == "true" && "$RUN_MODE" != notify_* ]]; then
+            for item in "Install:$OUTCOME_INSTALL" "Offline checks:$OUTCOME_CHECKS" "Run:$OUTCOME_RUN"; do
+              name="${item%%:*}"
+              outcome="${item#*:}"
+              if [[ "$outcome" != "success" ]]; then
+                echo "::error title=Workflow incomplete::$name ended with $outcome"
+                exit 1
+              fi
+            done
+          fi
+          if [[ "$NOTICE_REQUIRED" == "true" && ( "$RUN_MODE" == "full" || "$RUN_MODE" == "free" ) ]]; then
+            if [[ "$OUTCOME_RENDER" != "success" || "$OUTCOME_GMAIL" != "success" ]]; then
+              echo "::error title=Daily report not delivered::The pending Gmail notice was not rendered and acknowledged successfully."
+              exit 1
+            fi
+          fi
 
   mail-test:
     concurrency:
