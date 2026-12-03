@@ -32,18 +32,44 @@ def earned_between(before, after):
     return None
 
 
+def normalize_history(history):
+    """Repair malformed cached history while retaining valid dated measurements."""
+    if not isinstance(history, dict):
+        return {"days": []}
+    raw_days = history.get("days")
+    if not isinstance(raw_days, list):
+        return {"days": []}
+    merged = {}
+    for item in raw_days:
+        if not isinstance(item, dict):
+            continue
+        day = item.get("date")
+        try:
+            date.fromisoformat(day)
+            xp = int(item.get("xp"))
+            measurements = int(item.get("measurements", 1))
+        except (TypeError, ValueError):
+            continue
+        if xp < 0 or measurements < 0:
+            continue
+        entry = merged.setdefault(day, {"date": day, "xp": 0, "measurements": 0})
+        entry["xp"] += xp
+        entry["measurements"] += measurements
+    days = sorted(merged.values(), key=lambda item: item["date"])[-60:]
+    return {"days": days}
+
+
 def record_day(history, day, earned):
     """Aggregate verified before/after deltas; never record missing data as zero."""
     if earned is None or not isinstance(earned, int) or earned < 0:
-        return history
+        return normalize_history(history)
     try:
         date.fromisoformat(day)
     except (TypeError, ValueError):
-        return history
-    if not isinstance(history, dict):
-        history = {}
-    days = history.setdefault("days", [])
-    entry = next((item for item in days if item.get("date") == day), None)
+        return normalize_history(history)
+    history = normalize_history(history)
+    days = history["days"]
+    entry = next((item for item in days if item["date"] == day), None)
     if entry is None:
         entry = {"date": day, "xp": 0, "measurements": 0}
         days.append(entry)
@@ -52,7 +78,6 @@ def record_day(history, day, earned):
     days.sort(key=lambda item: item["date"])
     history["days"] = days[-60:]
     return history
-
 
 def forecast(history, today, remaining, window=7, minimum_days=3):
     """Use only verified daily reward deltas from the most recent recorded days."""
@@ -64,7 +89,7 @@ def forecast(history, today, remaining, window=7, minimum_days=3):
     if remaining < 0:
         return None
     entries = []
-    for item in (history or {}).get("days", []):
+    for item in normalize_history(history)["days"]:
         try:
             day = date.fromisoformat(item["date"])
             xp = int(item["xp"])
@@ -97,4 +122,4 @@ def parse_progress_text(level_alt, exp_text):
 
 def should_skip_partial_first_day(history, hour):
     """Do not count a first snapshot taken after the day's morning run as a full day."""
-    return not (history or {}).get("days") and int(hour) >= 12
+    return not normalize_history(history)["days"] and int(hour) >= 12
