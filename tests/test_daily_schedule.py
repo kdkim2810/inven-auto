@@ -217,3 +217,31 @@ class DailyScheduleTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+    def test_persisted_state_rejects_unknown_status_and_invalid_counters(self):
+        valid = {'cycle': '2026-11-11', 'attempts': 2, 'status': 'completed', 'notice': None}
+        self.assertEqual(daily.validate_state(valid), valid)
+        for patch_values in (
+            {'status': 'complete'},
+            {'attempts': -1},
+            {'attempts': True},
+            {'notice': 'sent'},
+            {'cycle': 'not-a-date'},
+            {'queued_manual_full': 'yes'},
+            {'last_attempt_at': '2026-11-11T08:00:00'},
+        ):
+            with self.subTest(patch_values=patch_values):
+                with self.assertRaises(ValueError):
+                    daily.validate_state(valid | patch_values)
+
+    def test_empty_state_is_valid_for_first_run(self):
+        self.assertEqual(daily.validate_state({}), {})
+
+    def test_atomic_write_replaces_complete_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / 'daily-state.json'
+            target.write_text('old')
+            daily.atomic_write(target, '{"status":"completed"}')
+            self.assertEqual(target.read_text(), '{"status":"completed"}')
+            self.assertFalse(target.with_name(target.name + '.tmp').exists())
