@@ -74,15 +74,42 @@ class DailyScheduleTests(unittest.TestCase):
         self.assertEqual(daily.bootstrap({'status': 'completed', 'is_simulation': True}, at(16)), {})
         self.assertEqual(daily.bootstrap({'status': 'completed', 'started_at': at(8, day=10).isoformat()}, at(16)), {})
 
-    def test_legacy_evening_dispatch_never_logs_in_or_mails(self):
+    def test_manual_full_dispatch_runs_outside_8_and_keeps_managed_reporting(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
                 patch.dict(os.environ, {'GITHUB_OUTPUT': 'outputs', 'GITHUB_EVENT_NAME': 'workflow_dispatch', 'RUN_MODE': 'full', 'FORCE_RUN': 'false'}), \
                 patch('sys.argv', ['daily_schedule.py', 'gate']), \
                 patch.object(daily, 'load_previous', return_value={}), patch.object(daily, 'now', return_value=at(20)), \
                 contextlib.redirect_stdout(io.StringIO()):
             daily.main()
+            output_text = Path('outputs').read_text()
+            self.assertIn('run=true', output_text)
+            self.assertIn('managed=true', output_text)
+            self.assertEqual(json.loads(Path('daily-plan.json').read_text()), {'managed': True, 'action': 'run'})
+            self.assertEqual(json.loads(Path('daily-state.json').read_text())['cycle'], '2026-11-11')
+
+    def test_manual_full_preserves_pending_notice_before_running_again(self):
+        pending = {'cycle': '2026-11-11', 'attempts': 1, 'status': 'pending', 'notice': 'initial'}
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
+                patch.dict(os.environ, {'GITHUB_OUTPUT': 'outputs', 'GITHUB_EVENT_NAME': 'workflow_dispatch', 'RUN_MODE': 'full', 'FORCE_RUN': 'false'}), \
+                patch('sys.argv', ['daily_schedule.py', 'gate']), \
+                patch.object(daily, 'load_previous', return_value=pending), patch.object(daily, 'now', return_value=at(20)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            daily.main()
+            output_text = Path('outputs').read_text()
+            self.assertIn('run=false', output_text)
+            self.assertIn('notify_only=true', output_text)
+            self.assertEqual(json.loads(Path('daily-plan.json').read_text())['action'], 'notify')
+
+    def test_scheduled_completed_cycle_remains_idle(self):
+        state = {'cycle': '2026-11-11', 'attempts': 1, 'status': 'completed', 'notice': None}
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
+                patch.dict(os.environ, {'GITHUB_OUTPUT': 'outputs', 'GITHUB_EVENT_NAME': 'schedule', 'RUN_MODE': 'full', 'FORCE_RUN': 'false'}), \
+                patch('sys.argv', ['daily_schedule.py', 'gate']), \
+                patch.object(daily, 'load_previous', return_value=state), patch.object(daily, 'now', return_value=at(20)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            daily.main()
             self.assertIn('run=false', Path('outputs').read_text())
-            self.assertIn('notify_only=false', Path('outputs').read_text())
+            self.assertIn('managed=true', Path('outputs').read_text())
 
     def test_recovery_subject_and_retry_failure_suppression(self):
         for success in (False, True):
