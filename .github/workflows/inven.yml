@@ -64,6 +64,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: python3 daily_schedule.py gate
+      - name: Guard explicit manual FULL/FREE dispatch
+        if: ${{ (github.event_name == 'issues' || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'free'))) && steps.daily.outputs.run != 'true' && steps.daily.outputs.notify_only != 'true' }}
+        run: |
+          echo "Explicit FULL/FREE dispatch was not accepted by the daily gate."
+          exit 1
       - uses: actions/setup-python@v5
         if: steps.daily.outputs.run == 'true'
         with:
