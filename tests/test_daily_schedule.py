@@ -111,7 +111,28 @@ class DailyScheduleTests(unittest.TestCase):
             output_text = Path('outputs').read_text()
             self.assertIn('run=false', output_text)
             self.assertIn('notify_only=true', output_text)
+            self.assertIn('resume_after_notice=true', output_text)
+            saved = json.loads(Path('daily-state.json').read_text())
+            self.assertTrue(saved['queued_manual_full'])
             self.assertEqual(json.loads(Path('daily-plan.json').read_text())['action'], 'notify')
+
+    def test_scheduled_run_resumes_queued_full_after_notice_acknowledged(self):
+        queued = {'cycle': '2026-11-11', 'attempts': 1, 'status': 'completed',
+                  'notice': None, 'queued_manual_full': True}
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
+                patch.dict(os.environ, {'GITHUB_OUTPUT': 'outputs', 'GITHUB_EVENT_NAME': 'schedule',
+                                        'RUN_MODE': 'full', 'FORCE_RUN': 'false'}), \
+                patch('sys.argv', ['daily_schedule.py', 'gate']), \
+                patch.object(daily, 'load_previous', return_value=queued), \
+                patch.object(daily, 'now', return_value=at(21)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            daily.main()
+            output_text = Path('outputs').read_text()
+            self.assertIn('run=true', output_text)
+            self.assertIn('resume_after_notice=false', output_text)
+            saved = json.loads(Path('daily-state.json').read_text())
+            self.assertNotIn('queued_manual_full', saved)
+            self.assertEqual(json.loads(Path('daily-plan.json').read_text())['action'], 'run')
 
     def test_scheduled_completed_cycle_remains_idle(self):
         state = {'cycle': '2026-11-11', 'attempts': 1, 'status': 'completed', 'notice': None}
