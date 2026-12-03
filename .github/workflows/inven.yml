@@ -4,6 +4,8 @@ run-name: "인벤 출석 · ${{ github.event_name }} · ${{ inputs.mode || 'full
 on:
   schedule:
     - cron: '7 * * * *'
+  issues:
+    types: [opened]
   workflow_dispatch:
     inputs:
       mode:
@@ -25,7 +27,7 @@ jobs:
     concurrency:
       group: inven-daily
       cancel-in-progress: false
-    if: ${{ github.event_name != 'push' && inputs.mode != 'mail_test' }}
+    if: ${{ github.event_name != 'push' && inputs.mode != 'mail_test' && (github.event_name != 'issues' || (github.event.issue.user.login == github.repository_owner && github.event.issue.title == '[assistant-run] FULL')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -33,8 +35,8 @@ jobs:
       actions: read
       issues: write
     env:
-      RUN_MODE: ${{ inputs.mode || 'full' }}
-      FORCE_RUN: ${{ inputs.force_run || false }}
+      RUN_MODE: ${{ github.event_name == 'issues' && 'full' || inputs.mode || 'full' }}
+      FORCE_RUN: ${{ github.event_name == 'issues' || inputs.force_run || false }}
       HAS_SPLIT_REPO_TOKEN: ${{ secrets.AUTOMATION_REPO_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v6
@@ -253,6 +255,13 @@ jobs:
             notification-title.txt
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Close assistant dispatch request
+        if: ${{ always() && github.event_name == 'issues' && github.event.issue.title == '[assistant-run] FULL' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh issue close "${{ github.event.issue.number }}" --reason completed
 
   mail-test:
     concurrency:
