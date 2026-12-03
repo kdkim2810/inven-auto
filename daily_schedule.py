@@ -136,16 +136,26 @@ def main():
             # scheduled tick. Preserve a pending email first; otherwise run now
             # even when today's scheduled cycle is already marked completed.
             if state.get('notice'):
+                if mode == 'full':
+                    state['queued_manual_full'] = True
                 action = 'notify'
             else:
                 if not state or state.get('cycle') != cycle_at(current):
                     state = {'cycle': cycle_at(current), 'attempts': 0, 'status': 'pending', 'notice': None}
+                state.pop('queued_manual_full', None)
                 action = 'run'
+        elif state.get('queued_manual_full') and not state.get('notice'):
+            # Recover a queued operator request if dispatching the follow-up run
+            # failed after the pending notification had already been delivered.
+            state.pop('queued_manual_full', None)
+            action = 'run'
         else:
             action, state = decide(state, current)
+        resume_after_notice = bool(state.get('queued_manual_full'))
         STATE.write_text(json.dumps(state))
         PLAN.write_text(json.dumps({'managed': True, 'action': action}))
-        output(run=action == 'run', notify_only=action == 'notify', managed=True)
+        output(run=action == 'run', notify_only=action == 'notify', managed=True,
+               resume_after_notice=resume_after_notice)
         print('예약 판단:', action, '| 회차:', state.get('cycle', '08시 대기'))
         return
     plan = json.loads(PLAN.read_text())
