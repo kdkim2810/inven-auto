@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch, MagicMock
 from datetime import datetime
-from reporting import GUIDES, base_report, failure, fallback, render
+from reporting import GUIDES, base_report, failure, fallback, reconcile_workflow, render
 from main import record_error, Bot
 from core import StopRun, delta_logs
 
@@ -387,6 +387,45 @@ class ReportingTests(unittest.TestCase):
                 self.assertTrue(result['is_simulation'])
                 self.assertIn('인벤에 접속하거나 보상·구매·쪽지 처리를 하지 않았습니다.', body)
                 self.assertEqual(body, Path(folder, 'failure-report.md').read_text())
+
+
+    def test_workflow_install_failure_cannot_leave_a_false_success(self):
+        import json, tempfile
+        from pathlib import Path
+        report = base_report() | {'status': 'completed', 'login': '성공'}
+        with tempfile.TemporaryDirectory() as folder:
+            with patch('reporting.Path', Path):
+                import os
+                old = os.getcwd()
+                os.chdir(folder)
+                try:
+                    Path('result.json').write_text(json.dumps(report), encoding='utf-8')
+                    fixed = reconcile_workflow(report, {'install': 'failure', 'checks': 'success', 'run': 'skipped'})
+                    self.assertEqual(fixed['status'], 'stopped')
+                    self.assertEqual(fixed['failure']['code'], 'INFRA_INSTALL')
+                    self.assertEqual(json.loads(Path('result.json').read_text())['status'], 'stopped')
+                finally:
+                    os.chdir(old)
+
+    def test_workflow_reconciliation_preserves_original_site_failure(self):
+        import json, tempfile, os
+        from pathlib import Path
+        original = failure(base_report() | {'phase': '주사위 결과 확인'}, 'HISTORY_MISMATCH')
+        with tempfile.TemporaryDirectory() as folder:
+            old = os.getcwd()
+            os.chdir(folder)
+            try:
+                Path('result.json').write_text(json.dumps(original), encoding='utf-8')
+                fixed = reconcile_workflow(original, {'install': 'success', 'checks': 'success', 'run': 'failure'})
+                self.assertEqual(fixed['failure']['code'], 'HISTORY_MISMATCH')
+                self.assertEqual(fixed['phase'], '주사위 결과 확인')
+            finally:
+                os.chdir(old)
+
+    def test_workflow_reconciliation_does_not_change_a_clean_success(self):
+        report = base_report() | {'status': 'completed'}
+        fixed = reconcile_workflow(report, {'install': 'success', 'checks': 'success', 'run': 'success'})
+        self.assertEqual(fixed, report)
 
 
 if __name__ == '__main__':
