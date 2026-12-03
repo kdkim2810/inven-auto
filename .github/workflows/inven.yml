@@ -230,7 +230,7 @@ jobs:
         run: python3 daily_schedule.py sent
 
       - name: Save daily attempt state
-        id: state-artifact
+        id: state_artifact
         if: ${{ always() && steps.daily.outputs.managed == 'true' && hashFiles('daily-state.json') != '' }}
         uses: actions/upload-artifact@v4
         with:
@@ -258,7 +258,7 @@ jobs:
 
       - name: Resume queued manual FULL after pending notice delivery
         id: resume
-        if: ${{ always() && !cancelled() && steps.daily.outputs.resume_after_notice == 'true' && steps.gmail.outcome == 'success' && steps.acknowledge.outcome == 'success' && steps.state-artifact.outcome == 'success' }}
+        if: ${{ always() && !cancelled() && steps.daily.outputs.resume_after_notice == 'true' && steps.gmail.outcome == 'success' && steps.acknowledge.outcome == 'success' && steps.state_artifact.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
