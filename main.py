@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from urllib.parse import urljoin, urlsplit, urlencode
 
 from core import Budget, StopRun, delta_logs, parse_counts, parse_log_rows, purchase_price
-from inven_exp import earned_between, forecast as exp_forecast, normalize_history, parse_progress_text, record_day
+from inven_exp import earned_between, forecast as exp_forecast, normalize_history, parse_progress_text, record_day, should_skip_partial_first_day
 
 from reporting import base_report, failure, publish
 
