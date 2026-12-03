@@ -57,6 +57,12 @@ HTTP 204는 GitHub가 실행 요청을 받아들였다는 뜻입니다. 인벤 �
 - GitHub 화면은 API 호출도 `workflow_dispatch`/수동 실행으로 분류합니다. 실제 자동 기동 근거는 cron-job.org History의 Scheduled 시각과 Executed 시각이며, 테스트 버튼 실행과 구분합니다.
 - 새 날의 주사위 8회 보상 수령과 새 달 빈 기록은 아직 미검증입니다.
 
+## ChatGPT 직접 실행 경로
+
+- 연결된 GitHub 조작 도구에서 Actions `workflow_dispatch` 호출을 지원하지 않는 경우, 저장소 소유자 계정으로 `[assistant-run] FULL` 이슈를 생성해 동일한 FULL 워크플로를 실행합니다.
+- 이슈 작성자가 저장소 소유자인 경우에만 실행되며, 기존 일일 상태·메일·아티팩트 경로를 그대로 사용합니다.
+- 실행 종료 후 요청 이슈는 자동으로 닫힙니다. 일반 이슈는 실행 트리거로 취급하지 않습니다.
+
 ## 수동 실행 및 유지보수
 
 GitHub Actions → Inven daily check-in → Run workflow:
