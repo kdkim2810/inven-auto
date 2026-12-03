@@ -62,8 +62,8 @@ HTTP 204는 GitHub가 실행 요청을 받아들였다는 뜻입니다. 인벤 �
 GitHub Actions → Inven daily check-in → Run workflow:
 
 - `check`: 로그인·계정·화면 점검. 출석과 주사위는 클릭하지 않음.
-- `free`: 출석과 무료 주사위만 처리.
-- `full`: 추가 주사위까지 처리. 예약 완료 기록을 무시하고 수동 실행하려면 `force_run=true`를 선택합니다.
+- `free`: 출석과 무료 주사위만 처리하며, 수동 선택 시 예약 상태와 무관하게 즉시 실행합니다.
+- `full`: 추가 주사위까지 처리. GitHub에서 수동 선택하면 예약 완료 기록·시간과 무관하게 즉시 실행합니다. 사이트의 당일 처리 여부를 다시 확인해 중복 출석·구매를 방지합니다. `force_run=true`는 해피대낙 후기까지 강제 재검토할 때만 선택합니다.
 - `notify_test`: 인벤에 접속하지 않고 의도적인 오류 보고서로 알림 시험.
 
 계정 정보는 Settings → Secrets and variables → Actions에서 직접 변경합니다. 닉네임이 바뀌면 INVEN_NICKNAME 변수를 변경합니다.
