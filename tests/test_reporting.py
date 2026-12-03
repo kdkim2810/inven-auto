@@ -390,22 +390,20 @@ class ReportingTests(unittest.TestCase):
 
 
     def test_workflow_install_failure_cannot_leave_a_false_success(self):
-        import json, tempfile
+        import json, tempfile, os
         from pathlib import Path
         report = base_report() | {'status': 'completed', 'login': '성공'}
         with tempfile.TemporaryDirectory() as folder:
-            with patch('reporting.Path', Path):
-                import os
-                old = os.getcwd()
-                os.chdir(folder)
-                try:
-                    Path('result.json').write_text(json.dumps(report), encoding='utf-8')
-                    fixed = reconcile_workflow(report, {'install': 'failure', 'checks': 'success', 'run': 'skipped'})
-                    self.assertEqual(fixed['status'], 'stopped')
-                    self.assertEqual(fixed['failure']['code'], 'INFRA_INSTALL')
-                    self.assertEqual(json.loads(Path('result.json').read_text())['status'], 'stopped')
-                finally:
-                    os.chdir(old)
+            old = os.getcwd()
+            os.chdir(folder)
+            try:
+                Path('result.json').write_text(json.dumps(report), encoding='utf-8')
+                fixed = reconcile_workflow(report, {'install': 'failure', 'checks': 'success', 'run': 'skipped'})
+                self.assertEqual(fixed['status'], 'stopped')
+                self.assertEqual(fixed['failure']['code'], 'INFRA_INSTALL')
+                self.assertEqual(json.loads(Path('result.json').read_text())['status'], 'stopped')
+            finally:
+                os.chdir(old)
 
     def test_workflow_reconciliation_preserves_original_site_failure(self):
         import json, tempfile, os
@@ -423,9 +421,18 @@ class ReportingTests(unittest.TestCase):
                 os.chdir(old)
 
     def test_workflow_reconciliation_does_not_change_a_clean_success(self):
+        import json, tempfile, os
+        from pathlib import Path
         report = base_report() | {'status': 'completed'}
-        fixed = reconcile_workflow(report, {'install': 'success', 'checks': 'success', 'run': 'success'})
-        self.assertEqual(fixed, report)
+        with tempfile.TemporaryDirectory() as folder:
+            old = os.getcwd()
+            os.chdir(folder)
+            try:
+                Path('result.json').write_text(json.dumps(report), encoding='utf-8')
+                fixed = reconcile_workflow(report, {'install': 'success', 'checks': 'success', 'run': 'success'})
+                self.assertEqual(fixed, report)
+            finally:
+                os.chdir(old)
 
 
 if __name__ == '__main__':
