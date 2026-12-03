@@ -171,12 +171,16 @@ class DailyScheduleTests(unittest.TestCase):
             folder = Path('.daily-previous')
             folder.mkdir()
             (folder / 'daily-state.json').write_text(json.dumps(state))
+            (folder / 'inven-exp-history.json').write_text(json.dumps({
+                'days': [{'date': '2026-11-10', 'xp': 125, 'measurements': 1}]
+            }))
             return ''
         with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
                 patch.dict(os.environ, {'GITHUB_REPOSITORY': 'owner/repo'}), \
                 patch.object(daily, 'gh', side_effect=gh):
             restored = daily.load_previous(at(20))
             self.assertEqual(daily.decide(restored, at(20))[0], 'idle')
+            self.assertEqual(json.loads(Path('inven-exp-history.json').read_text())['days'][0]['xp'], 125)
 
     def test_managed_notification_does_not_create_github_issue(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
