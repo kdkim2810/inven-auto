@@ -87,6 +87,19 @@ class DailyScheduleTests(unittest.TestCase):
             self.assertEqual(json.loads(Path('daily-plan.json').read_text()), {'managed': True, 'action': 'run'})
             self.assertEqual(json.loads(Path('daily-state.json').read_text())['cycle'], '2026-11-11')
 
+    def test_issue_dispatch_forces_completed_cycle_and_keeps_gmail_managed(self):
+        completed = {'cycle': '2026-11-11', 'attempts': 1, 'status': 'completed', 'notice': None}
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
+                patch.dict(os.environ, {'GITHUB_OUTPUT': 'outputs', 'GITHUB_EVENT_NAME': 'issues', 'RUN_MODE': 'full', 'FORCE_RUN': 'true'}), \
+                patch('sys.argv', ['daily_schedule.py', 'gate']), \
+                patch.object(daily, 'load_previous', return_value=completed), patch.object(daily, 'now', return_value=at(20)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            daily.main()
+            output_text = Path('outputs').read_text()
+            self.assertIn('run=true', output_text)
+            self.assertIn('managed=true', output_text)
+            self.assertEqual(json.loads(Path('daily-plan.json').read_text())['action'], 'run')
+
     def test_manual_full_preserves_pending_notice_before_running_again(self):
         pending = {'cycle': '2026-11-11', 'attempts': 1, 'status': 'pending', 'notice': 'initial'}
         with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
