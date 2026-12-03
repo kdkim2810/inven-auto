@@ -13,7 +13,7 @@ on:
         type: choice
         options: [check, free, full, notify_test, notify_success_test, mail_test]
       force_run:
-        description: '수동 전체 작업 강제 실행 (예약 상태와 무관, 점검은 mode=check 권장)'
+        description: 'FULL/FREE의 기본 수동 실행은 예약 상태와 무관하게 즉시 실행합니다. 해피대낙 후기까지 재실행하려면 true'
         type: boolean
         default: false
 
