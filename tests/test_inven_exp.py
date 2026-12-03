@@ -1,6 +1,6 @@
 import unittest
 
-from inven_exp import earned_between, forecast, parse_progress_text, record_day, should_skip_partial_first_day
+from inven_exp import earned_between, forecast, normalize_history, parse_progress_text, record_day, should_skip_partial_first_day
 
 
 class InvenExpTests(unittest.TestCase):
@@ -40,6 +40,26 @@ class InvenExpTests(unittest.TestCase):
         self.assertEqual(history["days"], [
             {"date": "2026-11-28", "xp": 200, "measurements": 2}
         ])
+
+    def test_malformed_cached_history_is_repaired_and_valid_days_preserved(self):
+        history = {"days": [
+            {"date": "2026-11-26", "xp": "100"},
+            None,
+            {"date": "not-a-date", "xp": 999},
+            {"date": "2026-11-27", "xp": 200, "measurements": 2},
+            {"date": "2026-11-26", "xp": 50, "measurements": 1},
+        ]}
+        self.assertEqual(normalize_history(history), {"days": [
+            {"date": "2026-11-26", "xp": 150, "measurements": 2},
+            {"date": "2026-11-27", "xp": 200, "measurements": 2},
+        ]})
+
+    def test_non_dictionary_or_non_list_history_is_safe(self):
+        self.assertEqual(normalize_history(["legacy", "bad"]), {"days": []})
+        self.assertEqual(normalize_history({"days": "corrupt"}), {"days": []})
+        self.assertEqual(record_day(["legacy"], "2026-11-28", 20), {
+            "days": [{"date": "2026-11-28", "xp": 20, "measurements": 1}]
+        })
 
     def test_forecast_waits_for_three_measured_days(self):
         history = {"days": [
