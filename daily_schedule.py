@@ -117,17 +117,27 @@ def main():
     args = parser.parse_args()
     current = now()
     mode = os.getenv('RUN_MODE', 'full')
-    managed = mode in ('full', 'free') and os.getenv('FORCE_RUN') != 'true'
+    managed = mode in ('full', 'free')
+    manual_execution = os.getenv('GITHUB_EVENT_NAME') == 'workflow_dispatch' and managed
+    force_execution = os.getenv('FORCE_RUN') == 'true' or manual_execution
     if args.command == 'gate':
         if not managed:
             PLAN.write_text(json.dumps({'managed': False, 'action': 'run'}))
             output(run=True, notify_only=False, managed=False)
             return
         state = load_previous(current)
-        action, state = decide(state, current)
-        # The legacy 20:00 external dispatch is only a harmless state check.
-        if os.getenv('GITHUB_EVENT_NAME') == 'workflow_dispatch' and current.hour != 8:
-            action = 'run' if os.getenv('FORCE_RUN') == 'true' else 'idle'
+        if force_execution:
+            # An explicit manual FULL/FREE request is an operator command, not a
+            # scheduled tick. Preserve a pending email first; otherwise run now
+            # even when today's scheduled cycle is already marked completed.
+            if state.get('notice'):
+                action = 'notify'
+            else:
+                if not state or state.get('cycle') != cycle_at(current):
+                    state = {'cycle': cycle_at(current), 'attempts': 0, 'status': 'pending', 'notice': None}
+                action = 'run'
+        else:
+            action, state = decide(state, current)
         STATE.write_text(json.dumps(state))
         PLAN.write_text(json.dumps({'managed': True, 'action': action}))
         output(run=action == 'run', notify_only=action == 'notify', managed=True)
