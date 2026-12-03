@@ -687,6 +687,17 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--append-to", help="Append CGV status to an existing daily Markdown report; do not send a separate email.")
     args = parser.parse_args()
+
+    # Fail closed: monitoring stays off unless explicitly enabled by an operator.
+    if os.getenv("CGV_ENABLED", "false").strip().lower() not in {"1", "true", "yes", "on"}:
+        if args.append_to:
+            target = Path(args.append_to)
+            if not target.exists():
+                raise SystemExit(f"일일 보고서 파일을 찾지 못했습니다: {target}")
+            with target.open("a", encoding="utf-8") as stream:
+                stream.write("\\n\\n### CGV 예매 모니터링\\n\\n- 상태: 운영 설정으로 비활성화됨 (조회 및 메일 발송 생략)\\n")
+        print("CGV_DISABLED: CGV_ENABLED is not true; lookup and email skipped.", flush=True)
+        return 0
     try:
         result = check_cgv()
     except Exception as exc:
