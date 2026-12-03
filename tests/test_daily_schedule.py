@@ -215,10 +215,6 @@ class DailyScheduleTests(unittest.TestCase):
             gh.assert_not_called()
             self.assertEqual(json.loads(Path('daily-state.json').read_text())['notice'], 'initial')
 
-if __name__ == '__main__':
-    unittest.main()
-
-
     def test_persisted_state_rejects_unknown_status_and_invalid_counters(self):
         valid = {'cycle': '2026-11-11', 'attempts': 2, 'status': 'completed', 'notice': None}
         self.assertEqual(daily.validate_state(valid), valid)
@@ -245,3 +241,7 @@ if __name__ == '__main__':
             daily.atomic_write(target, '{"status":"completed"}')
             self.assertEqual(target.read_text(), '{"status":"completed"}')
             self.assertFalse(target.with_name(target.name + '.tmp').exists())
+
+
+if __name__ == '__main__':
+    unittest.main()
