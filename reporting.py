@@ -197,6 +197,27 @@ def publish(report):
             stream.write(body)
 
 
+
+def reconcile_workflow(report, outcomes):
+    """Make workflow infrastructure failures authoritative before daily state is finalized."""
+    steps = (
+        ('install', 'INFRA_INSTALL', '실행 프로그램 설치'),
+        ('checks', 'INFRA_TEST', '보상 계산 사전 검사'),
+        ('run', 'INFRA_RUN', '자동 출석 프로그램 실행'),
+    )
+    for step, code, phase in steps:
+        if outcomes.get(step) in ('failure', 'cancelled'):
+            # Preserve the original site/browser failure. Replace only a false
+            # success or an unclassified result with the workflow-level failure.
+            if not report.get('failure') or report.get('status') == 'completed':
+                report = failure(report | {'phase': phase}, code)
+            publish(report)
+            return report
+    if not Path('result.json').exists():
+        report = fallback(outcomes)
+        publish(report)
+    return report
+
 def fallback(outcomes):
     # If Python/main crashed before publishing, identify the workflow layer.
     for step, code in [('install','INFRA_INSTALL'), ('checks','INFRA_TEST'), ('run','INFRA_RUN')]:
@@ -209,6 +230,7 @@ if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument('--fallback', action='store_true')
+    parser.add_argument('--reconcile-workflow', action='store_true')
     simulation = parser.add_mutually_exclusive_group()
     simulation.add_argument('--simulate-failure', action='store_true')
     simulation.add_argument('--simulate-success', action='store_true')
@@ -224,6 +246,10 @@ if __name__ == '__main__':
             'notes': '모의 보상 쪽지 읽음 확인', 'notes_read': 1,
             'free_rolls': 6, 'paid_rolls': 2, 'purchase_cost': 200,
             'marble_gross_ini': 450, 'marble_net': {'experience': 50, 'beni': 11, 'ini': 250}})
+    elif args.reconcile_workflow:
+        outcomes = {s:os.getenv('OUTCOME_' + s.upper()) for s in ['install','checks','run']}
+        report = json.loads(Path('result.json').read_text(encoding='utf-8')) if Path('result.json').exists() else base_report()
+        reconcile_workflow(report, outcomes)
     elif args.fallback and not Path('result.json').exists():
         publish(fallback({s:os.getenv('OUTCOME_' + s.upper()) for s in ['install','checks','run']}))
 
