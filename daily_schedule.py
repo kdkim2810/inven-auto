@@ -84,6 +84,11 @@ def load_previous(current):
         state = json.loads((folder / STATE.name).read_text())
         if not isinstance(state, dict) or (state and not {'cycle', 'attempts', 'status', 'notice'} <= state.keys()):
             raise ValueError('Invalid daily state; stop rather than repeat a completed run')
+        # Keep the verified EXP history beside the durable daily-state artifact.
+        # The checked-in seed remains a fallback for deployments predating this file.
+        history = folder / 'inven-exp-history.json'
+        if history.is_file():
+            shutil.copyfile(history, Path('inven-exp-history.json'))
         if state.get('notice'):
             for name in ('notification-report.md', 'notification-title.txt'):
                 shutil.copyfile(folder / name, name)
