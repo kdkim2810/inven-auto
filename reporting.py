@@ -194,7 +194,7 @@ def publish(report):
         print('::error title=' + title + '::' + f['title'] + ' 해결: ' + f['actions'][0])
     if os.getenv('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as stream:
-            stream.write('실행 보고서가 생성되었습니다. 상세 내용은 이메일에서 확인하세요.\\n')
+            stream.write('실행 보고서가 생성되었습니다. 상세 내용은 이메일에서 확인하세요.\n')
 
 
 
