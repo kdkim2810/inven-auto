@@ -44,11 +44,14 @@ class DailyScheduleTests(unittest.TestCase):
 
 
     def test_finish_exports_unique_notice_id_for_gmail_delivery(self):
-        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \\
-                patch.dict(os.environ, {'GITHUB_OUTPUT': 'outputs'}), \\
-                patch('sys.argv', ['daily_schedule.py', 'finish']), \\
-                patch.object(daily, 'now', return_value=at(8, 3)), \\
-                contextlib.redirect_stdout(io.StringIO()):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            contextlib.chdir(tmp),
+            patch.dict(os.environ, {'GITHUB_OUTPUT': 'outputs'}),
+            patch('sys.argv', ['daily_schedule.py', 'finish']),
+            patch.object(daily, 'now', return_value=at(8, 3)),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
             state = daily.finish(self.new_state(), {'status': 'completed'}, at(8, 3))
             expected_id = state['notice_id']
             Path('daily-state.json').write_text(json.dumps(state))
