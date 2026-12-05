@@ -250,8 +250,6 @@ jobs:
           name: inven-daily-state
           path: |
             daily-state.json
-            notification-report.md
-            notification-title.txt
             inven-exp-history.json
           retention-days: 7
           overwrite: true
@@ -261,11 +259,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: inven-result-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            result.json
-            happy-result.json
-            notification-report.md
-            notification-title.txt
+          path: happy-result.json
           if-no-files-found: ignore
           retention-days: 7
 
