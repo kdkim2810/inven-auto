@@ -52,15 +52,16 @@ class DailyScheduleTests(unittest.TestCase):
             patch.object(daily, 'now', return_value=at(8, 3)),
             contextlib.redirect_stdout(io.StringIO()),
         ):
-            state = daily.finish(self.new_state(), {'status': 'completed'}, at(8, 3))
-            expected_id = state['notice_id']
+            state = self.new_state()
             Path('daily-state.json').write_text(json.dumps(state))
             Path('daily-plan.json').write_text(json.dumps({'managed': True, 'action': 'run'}))
             Path('result.json').write_text(json.dumps({'status': 'completed'}))
             Path('notification-title.txt').write_text('[성공] 인벤')
             Path('notification-report.md').write_text('보고서\\n')
             daily.main()
-            self.assertIn(f'report_id={expected_id}', Path('outputs').read_text())
+            saved = json.loads(Path('daily-state.json').read_text())
+            self.assertTrue(saved['notice_id'])
+            self.assertIn(f"report_id={saved['notice_id']}", Path('outputs').read_text())
             self.assertNotIn('2026-11-11:initial', Path('outputs').read_text())
 
     def test_two_failures_send_one_final_email_and_stop(self):
