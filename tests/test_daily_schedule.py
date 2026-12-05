@@ -42,6 +42,24 @@ class DailyScheduleTests(unittest.TestCase):
         second = daily.finish(second_start, {'status': 'completed'}, at(20, 3))
         self.assertNotEqual(second['notice_id'], first_id)
 
+
+    def test_finish_exports_unique_notice_id_for_gmail_delivery(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \\
+                patch.dict(os.environ, {'GITHUB_OUTPUT': 'outputs'}), \\
+                patch('sys.argv', ['daily_schedule.py', 'finish']), \\
+                patch.object(daily, 'now', return_value=at(8, 3)), \\
+                contextlib.redirect_stdout(io.StringIO()):
+            state = daily.finish(self.new_state(), {'status': 'completed'}, at(8, 3))
+            expected_id = state['notice_id']
+            Path('daily-state.json').write_text(json.dumps(state))
+            Path('daily-plan.json').write_text(json.dumps({'managed': True, 'action': 'run'}))
+            Path('result.json').write_text(json.dumps({'status': 'completed'}))
+            Path('notification-title.txt').write_text('[성공] 인벤')
+            Path('notification-report.md').write_text('보고서\\n')
+            daily.main()
+            self.assertIn(f'report_id={expected_id}', Path('outputs').read_text())
+            self.assertNotIn('2026-11-11:initial', Path('outputs').read_text())
+
     def test_two_failures_send_one_final_email_and_stop(self):
         state = daily.finish(self.new_state(), {'status': 'stopped', 'failure': {}}, at(8, 3))
         self.assertIsNone(state['notice'])
