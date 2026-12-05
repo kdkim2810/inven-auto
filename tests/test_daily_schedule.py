@@ -32,6 +32,16 @@ class DailyScheduleTests(unittest.TestCase):
             self.assertEqual(daily.decide(state, at(hour))[0], 'idle')
         self.assertEqual(daily.decide(state, at(7, day=12))[0], 'idle')
 
+    def test_each_new_notice_gets_unique_delivery_id(self):
+        first = daily.finish(self.new_state(), {'status': 'completed'}, at(8, 3))
+        first_id = first['notice_id']
+        self.assertTrue(first_id)
+        # Persisted notice state is reused unchanged during retries.
+        self.assertEqual(first['notice_id'], first_id)
+        second_start = {'cycle': '2026-11-11', 'attempts': 1, 'status': 'completed', 'notice': None}
+        second = daily.finish(second_start, {'status': 'completed'}, at(20, 3))
+        self.assertNotEqual(second['notice_id'], first_id)
+
     def test_two_failures_send_one_final_email_and_stop(self):
         state = daily.finish(self.new_state(), {'status': 'stopped', 'failure': {}}, at(8, 3))
         self.assertIsNone(state['notice'])
@@ -213,6 +223,7 @@ class DailyScheduleTests(unittest.TestCase):
             state = json.loads(Path('daily-state.json').read_text())
             self.assertIsNone(state['notice'])
             self.assertEqual(state['notice_sent_at'], at(8, 5).isoformat())
+            self.assertNotIn('notice_id', state)
     def test_latest_persisted_state_is_restored_without_browser_or_login(self):
         state = self.acknowledged(self.new_state(), {'status': 'completed'}, at(8, 3))
         artifact = {'expired': False, 'created_at': '2026-11-11T00:00:00Z',
