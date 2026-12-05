@@ -253,7 +253,7 @@ jobs:
             notification-report.md
             notification-title.txt
             inven-exp-history.json
-          retention-days: 90
+          retention-days: 7
           overwrite: true
 
       - name: Save sanitized result
