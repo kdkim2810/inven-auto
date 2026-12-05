@@ -1,0 +1,20 @@
+name: CGV popular branches timetable smoke
+on:
+  push:
+    paths:
+      - "scripts/cgv_proxy_smoke.mjs"
+      - ".github/workflows/cgv-proxy-smoke.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-popular-branches:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Query Ilsan and three high-attendance CGV branches
+        run: node scripts/cgv_proxy_smoke.mjs

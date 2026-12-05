@@ -1,0 +1,511 @@
+name: Inven daily check-in
+run-name: "인벤 출석 · ${{ github.event_name }} · ${{ inputs.mode || 'full' }}"
+
+on:
+  schedule:
+    # Hourly ticks only retry pending mail; daily_schedule.py permits site work at 08:07 and 09:07 KST only.
+    - cron: '7 * * * *'
+  issues:
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check: 로그인 점검 / free: 무료만 / full: 추가 포함 / notify_test: 실패 알림 시험 / notify_success_test: 성공 알림 시험 / mail_test: 메일 디자인만 테스트'
+        required: true
+        default: check
+        type: choice
+        options: [check, free, full, notify_test, notify_success_test, mail_test, retry_notice, test_only]
+      force_run:
+        description: 'FULL/FREE의 기본 수동 실행은 예약 상태와 무관하게 즉시 실행합니다. 해피대낙 후기까지 재실행하려면 true'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    concurrency:
+      group: inven-daily
+      cancel-in-progress: false
+    if: ${{ github.event_name != 'push' && inputs.mode != 'mail_test' && inputs.mode != 'test_only' && (github.event_name != 'issues' || (github.event.issue.user.login == github.repository_owner && contains(fromJSON('["[assistant-run] FULL","[assistant-run] NOTICE_RETRY"]'), github.event.issue.title))) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: write
+      issues: write
+    env:
+      RUN_MODE: ${{ github.event_name == 'issues' && (github.event.issue.title == '[assistant-run] NOTICE_RETRY' && 'retry_notice' || 'full') || inputs.mode || 'full' }}
+      FORCE_RUN: ${{ (github.event_name == 'issues' && github.event.issue.title == '[assistant-run] FULL') || (inputs.mode != 'retry_notice' && inputs.force_run) || false }}
+      HAS_SPLIT_REPO_TOKEN: ${{ secrets.AUTOMATION_REPO_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Checkout separated WoW source
+        if: env.HAS_SPLIT_REPO_TOKEN == 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: kdkim2810/wow-auto
+          ref: main
+          path: wow-auto
+          token: ${{ secrets.AUTOMATION_REPO_TOKEN }}
+          persist-credentials: false
+      - name: Checkout separated PoE source
+        if: env.HAS_SPLIT_REPO_TOKEN == 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: kdkim2810/poe-auto
+          ref: main
+          path: poe-auto
+          token: ${{ secrets.AUTOMATION_REPO_TOKEN }}
+          persist-credentials: false
+      - name: Decide daily attempt
+        id: daily
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 daily_schedule.py gate
+      - name: Guard explicit manual FULL/FREE dispatch
+        if: ${{ (github.event_name == 'issues' || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'free'))) && steps.daily.outputs.run != 'true' && steps.daily.outputs.notify_only != 'true' }}
+        run: |
+          echo "Explicit FULL/FREE dispatch was not accepted by the daily gate."
+          exit 1
+      - uses: actions/setup-python@v5
+        if: steps.daily.outputs.run == 'true' || steps.daily.outputs.notify_only == 'true'
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install
+        if: ${{ steps.daily.outputs.run == 'true' && !startsWith(env.RUN_MODE, 'notify_') }}
+        continue-on-error: true
+        id: install
+        run: |
+          python -m pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: Install Gmail retry dependencies
+        if: steps.daily.outputs.notify_only == 'true'
+        run: python -m pip install "Pillow>=10.0.0" "requests>=2.31.0"
+      - name: Initialize Inven EXP history
+        if: ${{ steps.daily.outputs.run == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') && hashFiles('inven-exp-history.json') == '' }}
+        run: printf '%s\n' '{"days":[]}' > inven-exp-history.json
+      - name: Restore cached Korean report fonts
+        # A retry may only be delivering a pending notice (notify_only=true),
+        # with no browser/site run. It still needs the report fonts.
+        if: steps.daily.outputs.run == 'true' || steps.daily.outputs.notify_only == 'true'
+        id: report-font-cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/report-fonts
+          key: report-fonts-ubuntu24-noto-nanum-v1
+      - name: Prepare Korean report fonts (install only on cache miss)
+        if: steps.daily.outputs.run == 'true' || steps.daily.outputs.notify_only == 'true'
+        run: bash scripts/prepare_report_fonts.sh
+      - name: Offline checks
+        if: steps.daily.outputs.run == 'true'
+        continue-on-error: true
+        id: checks
+        run: python -m unittest discover -s tests -v
+      - name: Run
+        if: ${{ steps.daily.outputs.run == 'true' && steps.checks.outcome == 'success' && (steps.install.outcome == 'success' || startsWith(env.RUN_MODE, 'notify_')) }}
+        continue-on-error: true
+        id: run
+        shell: bash
+        env:
+          INVEN_ID: ${{ secrets.INVEN_ID }}
+          INVEN_PASSWORD: ${{ secrets.INVEN_PASSWORD }}
+          INVEN_NICKNAME: ${{ vars.INVEN_NICKNAME || '활강' }}
+        run: |
+          case "$RUN_MODE" in
+            check) python main.py --check-only ;;
+            free) python main.py --free-only ;;
+            full) python main.py ;;
+            notify_test) python reporting.py --simulate-failure; exit 1 ;;
+            notify_success_test) python reporting.py --simulate-success ;;
+            *) exit 2 ;;
+          esac
+      - name: Restore encrypted Happy session
+        if: ${{ steps.daily.outputs.run == 'true' && !startsWith(env.RUN_MODE, 'notify_') }}
+        uses: actions/cache/restore@v4
+        with:
+          path: .private/session.enc
+          key: happy-session-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: happy-session-v1-
+      - name: Happy morning review
+        if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') && steps.install.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          HAPPY_GOOGLE_EMAIL: ${{ secrets.HAPPY_GOOGLE_EMAIL }}
+          HAPPY_GOOGLE_PASSWORD: ${{ secrets.HAPPY_GOOGLE_PASSWORD }}
+          HAPPY_SESSION_ENCRYPTED: ${{ secrets.HAPPY_SESSION_ENCRYPTED }}
+          HAPPY_STORAGE_STATE_RAW: ${{ secrets.HAPPY_STORAGE_STATE_RAW }}
+          HAPPY_FORCE_REVIEW: ${{ inputs.force_run && 'true' || 'false' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install -r happy-requirements.txt
+          python happy.py --morning
+      - name: Save encrypted Happy session
+        if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' && hashFiles('.private/session.enc') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .private/session.enc
+          key: happy-session-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Prepare result report
+        if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' }}
+        env:
+          OUTCOME_INSTALL: ${{ steps.install.outcome }}
+          OUTCOME_CHECKS: ${{ steps.checks.outcome }}
+          OUTCOME_RUN: ${{ steps.run.outcome }}
+        shell: bash
+        run: |
+          if test -f reporting.py; then
+            python3 reporting.py --fallback
+          fi
+          if ! test -s notification-report.md; then
+            printf '%s\n' '# 실패 | 인벤 실행 결과 확인 필요' '' '결과 보고서를 만들지 못해 출석·보상·구매의 완료 여부를 확정할 수 없습니다.' '' '해결: 아래 실행 상세에서 실패한 단계를 확인하세요. 보상·구매 내역 확인 전에는 재구매하지 마세요.' '' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > notification-report.md
+            printf '%s\n' '[실패] 인벤 출석·마블 | 결과 보고서 생성 실패' > notification-title.txt
+          fi
+      - name: Append Happy result
+        if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') }}
+        run: python happy.py --morning --append
+      - name: Reconcile workflow outcomes before finalizing daily state
+        if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' }}
+        env:
+          OUTCOME_INSTALL: ${{ steps.install.outcome }}
+          OUTCOME_CHECKS: ${{ steps.checks.outcome }}
+          OUTCOME_RUN: ${{ steps.run.outcome }}
+        run: python3 reporting.py --reconcile-workflow
+      - name: Decide notification
+        if: ${{ always() && !cancelled() && steps.daily.outcome == 'success' }}
+        id: notice
+        run: python3 daily_schedule.py finish
+      - name: Append WoW backup result
+        if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' && steps.notice.outputs.notify == 'true' }}
+        env:
+          WOW_DRIVE_SERVICE_ACCOUNT: ${{ secrets.WOW_DRIVE_SERVICE_ACCOUNT }}
+          WOW_BACKUP_DRIVE_FOLDER_ID: ${{ vars.WOW_BACKUP_DRIVE_FOLDER_ID }}
+        shell: bash
+        run: |
+          python -m pip install google-auth requests || true
+          if test -f wow-auto/wow_backup_report.py; then python wow-auto/wow_backup_report.py; else python wow_backup_report.py; fi || printf '\n#### 오늘 와우 백업\n\n- 확인 불가 (점검 프로그램 오류)\n' >> notification-report.md
+      - name: Update PoE filters independently
+        if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' && steps.notice.outputs.notify == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') && steps.install.outcome == 'success' && vars.POE_FILTER_UPDATES_ENABLED == 'true' }}
+        id: poe
+        continue-on-error: true
+        env:
+          WOW_DRIVE_SERVICE_ACCOUNT: ${{ secrets.WOW_DRIVE_SERVICE_ACCOUNT }}
+          POE_DELIVERY_FILE_ID: ${{ vars.POE_DELIVERY_FILE_ID }}
+          POE_DRIVE_FOLDER_ID: ${{ vars.POE_DRIVE_FOLDER_ID }}
+          POE_DRIVE_CLOUD_STATUS_FILE_ID: ${{ vars.POE_DRIVE_CLOUD_STATUS_FILE_ID }}
+          POE_DRIVE_PC_STATUS_FILE_ID: ${{ vars.POE_DRIVE_PC_STATUS_FILE_ID }}
+        run: |
+          if test -f poe-auto/poe_filter_sync.py; then python3 poe-auto/poe_filter_sync.py; else python3 poe_filter_sync.py; fi
+      - name: Append PoE filter application result
+        if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' && steps.notice.outputs.notify == 'true' }}
+        env:
+          WOW_DRIVE_SERVICE_ACCOUNT: ${{ secrets.WOW_DRIVE_SERVICE_ACCOUNT }}
+          POE_SYNC_OUTCOME: ${{ steps.poe.outcome }}
+          POE_FILTER_UPDATES_ENABLED: ${{ vars.POE_FILTER_UPDATES_ENABLED || 'false' }}
+        run: |
+          if test -f poe-auto/poe_filter_report.py; then python3 poe-auto/poe_filter_report.py; else python3 poe_filter_report.py; fi
+      - name: Notify initial result or recovery
+        if: ${{ always() && !cancelled() && steps.notice.outputs.notify == 'true' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 daily_schedule.py notify
+      - name: Render Gmail report
+        id: render
+        if: ${{ always() && !cancelled() && steps.notice.outputs.notify == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free' || env.RUN_MODE == 'retry_notice') }}
+        env:
+          REPORT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          test -s .cache/report-fonts/NotoSansCJK-Regular.ttc
+          python3 mail_report.py --date-label "$(TZ=Asia/Seoul date +'%Y-%m-%d 일일 점검')"
+
+      - name: Send Gmail daily report (multipart HTML + inline PNG)
+        id: gmail
+        if: ${{ always() && !cancelled() && steps.notice.outputs.notify == 'true' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free' || env.RUN_MODE == 'retry_notice') && steps.render.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
+          GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
+          GMAIL_TO: ${{ secrets.GMAIL_TO }}
+          GMAIL_REPORT_ID: ${{ steps.notice.outputs.report_id }}
+          GMAIL_RELAY_CONNECT_TIMEOUT: '15'
+          GMAIL_RELAY_READ_TIMEOUT: '120'
+        run: |
+          python3 gmail_relay_send.py
+
+      - name: Acknowledge Gmail delivery
+        id: acknowledge
+        if: ${{ always() && steps.gmail.outcome == 'success' && steps.daily.outputs.managed == 'true' }}
+        run: python3 daily_schedule.py sent
+
+      - name: Save daily attempt state
+        id: state_artifact
+        if: ${{ always() && steps.daily.outputs.managed == 'true' && hashFiles('daily-state.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: inven-daily-state
+          path: |
+            daily-state.json
+            notification-report.md
+            notification-title.txt
+            inven-exp-history.json
+          retention-days: 90
+          overwrite: true
+
+      - name: Save sanitized result
+        if: ${{ always() && steps.daily.outputs.run == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: inven-result-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            result.json
+            happy-result.json
+            notification-report.md
+            notification-title.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Resume queued manual FULL after pending notice delivery
+        id: resume
+        if: ${{ always() && !cancelled() && steps.daily.outputs.resume_after_notice == 'true' && steps.gmail.outcome == 'success' && steps.acknowledge.outcome == 'success' && steps.state_artifact.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESUME_MODE: ${{ env.RUN_MODE }}
+        run: |
+          gh api --method POST "repos/$GH_REPO/actions/workflows/inven.yml/dispatches" \
+            -f ref=main \
+            -f "inputs[mode]=$RESUME_MODE" \
+            -f "inputs[force_run]=true"
+
+      - name: Close assistant dispatch request
+        if: ${{ always() && github.event_name == 'issues' && (github.event.issue.title == '[assistant-run] FULL' || github.event.issue.title == '[assistant-run] NOTICE_RETRY') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh issue close "${{ github.event.issue.number }}" --reason completed
+
+      - name: Enforce final workflow conclusion
+        if: ${{ always() && !cancelled() && (steps.daily.outputs.run == 'true' || steps.daily.outputs.notify_only == 'true') }}
+        env:
+          RUN_MODE: ${{ env.RUN_MODE }}
+          RUN_REQUESTED: ${{ steps.daily.outputs.run }}
+          NOTICE_REQUIRED: ${{ steps.notice.outputs.notify }}
+          OUTCOME_INSTALL: ${{ steps.install.outcome }}
+          OUTCOME_CHECKS: ${{ steps.checks.outcome }}
+          OUTCOME_RUN: ${{ steps.run.outcome }}
+          OUTCOME_RENDER: ${{ steps.render.outcome }}
+          OUTCOME_GMAIL: ${{ steps.gmail.outcome }}
+          RESUME_REQUIRED: ${{ steps.daily.outputs.resume_after_notice }}
+          OUTCOME_RESUME: ${{ steps.resume.outcome }}
+        shell: bash
+        run: |
+          if [[ "$RUN_REQUESTED" == "true" && "$RUN_MODE" != notify_* ]]; then
+            for item in "Install:$OUTCOME_INSTALL" "Offline checks:$OUTCOME_CHECKS" "Run:$OUTCOME_RUN"; do
+              name="${item%%:*}"
+              outcome="${item#*:}"
+              if [[ "$outcome" != "success" ]]; then
+                echo "::error title=Workflow incomplete::$name ended with $outcome"
+                exit 1
+              fi
+            done
+          fi
+          if [[ "$NOTICE_REQUIRED" == "true" && ( "$RUN_MODE" == "full" || "$RUN_MODE" == "free" || "$RUN_MODE" == "retry_notice" ) ]]; then
+            if [[ "$OUTCOME_RENDER" != "success" || "$OUTCOME_GMAIL" != "success" ]]; then
+              echo "::error title=Daily report not delivered::The pending Gmail notice was not rendered and acknowledged successfully."
+              exit 1
+            fi
+          fi
+          if [[ "$RESUME_REQUIRED" == "true" && "$OUTCOME_GMAIL" == "success" && "$OUTCOME_RESUME" != "success" ]]; then
+            echo "::error title=Queued FULL not resumed::The notification was delivered but the queued manual FULL dispatch failed."
+            exit 1
+          fi
+
+  test-only:
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode == 'test_only') || (github.event_name == 'issues' && github.event.issue.user.login == github.repository_owner && github.event.issue.title == '[assistant-run] TEST_ONLY') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Restore cached Korean report fonts
+        uses: actions/cache@v4
+        with:
+          path: .cache/report-fonts
+          key: report-fonts-ubuntu24-noto-nanum-v1
+      - name: Prepare Korean report fonts
+        run: bash scripts/prepare_report_fonts.sh
+      - name: Run offline regression tests
+        run: python -m unittest discover -s tests -v
+      - name: Close assistant test request
+        if: ${{ always() && github.event_name == 'issues' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue close "${{ github.event.issue.number }}" --reason completed
+
+  mail-test:
+    concurrency:
+      group: inven-daily
+      cancel-in-progress: false
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode == 'mail_test') || (github.event_name == 'issues' && github.event.issue.user.login == github.repository_owner && github.event.issue.title == '[assistant-run] MAIL_TEST') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install mail renderer dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "Pillow>=10.0.0" "requests>=2.31.0"
+      - name: Restore cached Korean report fonts
+        id: report-font-cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/report-fonts
+          key: report-fonts-ubuntu24-noto-nanum-v1
+      - name: Prepare Korean report fonts (install only on cache miss)
+        run: bash scripts/prepare_report_fonts.sh
+      - name: Build report from archived original 2026-11-28 report
+        run: |
+          cat > mail-test-report.md <<'EOF'
+          ### 성공 | 인벤 출석·마블
+
+          **결과: 테스트 데이터 렌더링을 정상적으로 마쳤습니다.**
+
+          **실행 시각:** 2026-01-01 08:00:00 (한국)
+
+          #### 처리 결과
+
+          - **로그인:** 테스트 계정 로그인 성공
+          - **출석:** 테스트 출석 완료
+          - **마블:** 테스트 완료
+          - **보상 쪽지:** 테스트 보상 쪽지 1통 확인
+          - **주사위:** 무료 6회 / 추가 2회
+
+          #### 테스트 레벨·경험치 스냅샷
+
+          - **현재 레벨:** Lv.70
+          - **현재 경험치:** 1,000 / 5,000 EXP (20%)
+          - **다음 레벨까지:** 4,000 EXP
+          - **일평균 경험치 / 레벨업 예상:** 테스트 데이터 · 실측값 아님
+
+          #### 이번 실행 보상
+
+          이번 항목은 메일 렌더링 검증을 위한 합성 데이터입니다.
+
+          - **출석:** 10 베니
+          - **마블 순보상:** 경험치 100 · 베니 5 · **이니 +200**
+          - **이니 정산:** 획득 300 − 구매비 100 = **순이니 +200**
+
+          #### 오늘 마블 누적
+
+          - 오늘 합계: 경험치 100 · 베니 5 · 순이니 +200
+          - 오늘 누적 이니 계산: 획득 300 − 구매비 100 = **순이니 +200**
+
+          [테스트 실행 상세](https://github.com/kdkim2810/inven-auto/actions)
+
+          #### 해피대낙 후기
+
+          | 항목 | 결과 |
+          |---|---|
+          | 결과 | 테스트 성공 |
+          | 로그인 | 테스트 성공 |
+          | 세션 갱신 | 테스트 완료 |
+          | 리뷰 등록 | 테스트 등록 성공 |
+          | 작성 문구 | 자동화 테스트 후기 문구 |
+          | 작성 전 포인트 | 100P |
+          | 작성 후 포인트 | 150P |
+          | 포인트 변동 | +50P |
+          | 적립 확인 | 합성 데이터로 증가 확인 |
+          | 현재 보유 포인트 | 150P |
+          | 확인 단계 | 테스트 포인트 재조회 |
+          | 처리 내용 | 합성 데이터로 후기·포인트 표시 검증 |
+          | 재시도 | 없음 |
+
+          #### 예약 실행
+
+          - 이번 회차 시도: 1회
+          - 테스트 데이터입니다. 실제 예약 실행 결과가 아닙니다.
+
+          ---
+
+          ### 와우 백업 점검
+
+          **테스트 데이터**
+
+          - **PC 백업:** 테스트 성공 · 2026-01-01 02:00:00 (한국)
+          - **처리:** 10개 항목 · 0 바이트
+          - **검사:** 테스트 항목 100개
+          - **백업 로그:** 합성 데이터
+
+          **Drive 동기화:** 테스트 항목 대조 완료
+
+          ---
+
+          ### POE1 필터 자동 갱신
+
+          **상태: 테스트 일시 중지**
+
+          PoE 필터 섹션의 표시 형식 검증용 합성 데이터입니다. 실제 시즌 상태나 Drive 파일을 나타내지 않습니다.
+          EOF
+      # Render the synthetic fixture without contacting live site accounts.
+      - name: Render test email image and HTML
+        env:
+          REPORT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 mail_report.py --input mail-test-report.md --output-dir mail-preview --date-label "2026-01-01 테스트 데이터 보고서"
+          test -s mail-preview/daily-report.png
+          test -s mail-preview/daily-report.html
+      - name: Verify parsed Inven EXP values
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from mail_report import parse_report
+          sections, _ = parse_report(Path("mail-test-report.md").read_text(encoding="utf-8"))
+          inven = next(s for s in sections if "인벤" in s.title)
+          print("INVEN DETAILS:")
+          print("\\n".join(inven.details))
+          required = ["현재 레벨: Lv.70", "현재 경험치: 1,000 / 5,000 EXP (20%)", "다음 레벨까지: 4,000 EXP"]
+          missing = [item for item in required if not any(item in line for line in inven.details)]
+          if missing:
+              raise SystemExit(f"Missing EXP details: {missing}")
+          PY
+      - name: Upload verified report image
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-exp-report
+          path: mail-preview/daily-report.png
+          retention-days: 2
+      - name: Send verified report once (Apps Script relay + inline PNG)
+        env:
+          GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
+          GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
+          GMAIL_TO: ${{ secrets.GMAIL_TO }}
+          GMAIL_REPORT_ID: mail-test-${{ github.run_id }}
+        run: |
+          python3 gmail_relay_send.py --text mail-preview/daily-report.txt --html mail-preview/daily-report.html --image mail-preview/daily-report.png --subject "[테스트 데이터] 인벤 · WoW · PoE HTML/이미지 렌더링 확인"
+          # Re-submit the exact same report ID: the relay must acknowledge a
+          # duplicate without sending a second email.
+          python3 gmail_relay_send.py --text mail-preview/daily-report.txt --html mail-preview/daily-report.html --image mail-preview/daily-report.png --subject "[테스트 데이터] 인벤 · WoW · PoE HTML/이미지 렌더링 확인"
+      - name: Close assistant mail-test request
+        if: ${{ always() && github.event_name == 'issues' && github.event.issue.title == '[assistant-run] MAIL_TEST' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh issue close "${{ github.event.issue.number }}" --reason completed

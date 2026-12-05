@@ -1,0 +1,95 @@
+name: CGV rendered image mail test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "scripts/cgv_mail_image_test.py"
+      - "cgv_report_image.py"
+      - "cgv_doomsday.py"
+      - "requirements.txt"
+      - "mail_report.py"
+      - "gmail_relay_send.py"
+      - "gmail_send.py"
+      - ".github/workflows/cgv-mail-image-test.yml"
+permissions:
+  contents: read
+jobs:
+  send-rendered-png-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies and Korean fonts
+        run: |
+          python -m pip install -r requirements.txt
+          sudo apt-get update
+          sudo apt-get install -y fonts-nanum fonts-noto-cjk
+      - name: Build integrated daily report preview with live CGV data
+        env:
+          CGV_SHOW_DATE: "20261216"
+        run: |
+          cat > integrated-preview.md <<'EOF'
+          ### 성공 | 인벤 출석·마블
+
+          **결과: 합성 데이터 미리보기입니다. 실제 계정 실행 결과가 아닙니다.**
+
+          **실행 시각:** TEST FIXTURE
+
+          #### 처리 결과
+
+          - **로그인:** 예시
+          - **출석:** 예시
+          - **마블:** 예시
+          - **보상 쪽지:** 예시
+          - **주사위:** 무료 0회 / 추가 0회
+
+          #### 경험치 및 보상 예시
+
+          - **현재 레벨:** 예시
+          - **현재 경험치:** 0 / 0 EXP
+          - **이번 실행 보상:** 0
+          - **오늘 누적:** 0
+
+          #### 해피대낙 후기 예시
+
+          | 항목 | 결과 |
+          |---|---|
+          | 결과 | 테스트 데이터 |
+          | 로그인 | 테스트 데이터 |
+          | 리뷰 등록 | 테스트 데이터 |
+          | 포인트 변동 | 0P |
+          | 현재 보유 포인트 | 표시 안 함 |
+
+          ### 와우 백업 점검 예시
+
+          **PC 백업 테스트 데이터**
+
+          - **처리:** 0개
+          - **검사:** 0개
+          - **Drive 동기화:** 테스트 데이터
+
+          ### PoE 필터 자동 갱신 예시
+
+          **상태: 테스트 데이터**
+
+          실제 계정·실행 이력·클라우드 자원 식별자는 포함하지 않습니다.
+          EOF
+          python3 cgv_doomsday.py --append-to integrated-preview.md
+          python3 mail_report.py --input integrated-preview.md --output-dir mail-preview --date-label "통합 보고서 미리보기 · 11/28 보관 데이터 + CGV 실시간 조회"
+          test -s mail-preview/daily-report.png
+          test -s mail-preview/daily-report.html
+      - name: Send integrated report preview once
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
+          GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          GMAIL_TO: ${{ secrets.GMAIL_TO }}
+        run: |
+          python3 gmail_relay_send.py --text mail-preview/daily-report.txt --html mail-preview/daily-report.html --image mail-preview/daily-report.png --subject "[일일 보고서 통합 미리보기] CGV 포함"

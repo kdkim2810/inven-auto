@@ -1,0 +1,63 @@
+name: WoW token monitor (split repository)
+run-name: "WoW token monitor · ${{ github.event_name }}"
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wow-token-monitor
+  cancel-in-progress: false
+jobs:
+  monitor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: kdkim2810/wow-auto
+          ref: main
+          path: wow-auto
+          token: ${{ secrets.AUTOMATION_REPO_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: wow-auto/requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r wow-auto/requirements.txt
+      - name: Restore token state
+        uses: actions/cache/restore@v4
+        with:
+          path: wow-auto/state.json
+          key: wow-token-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: wow-token-state-
+      - name: Run consolidated regression tests
+        working-directory: wow-auto
+        run: python -m unittest discover -s tests -v
+      - name: Run token monitor
+        id: monitor
+        continue-on-error: true
+        working-directory: wow-auto
+        env:
+          CLIENT_ID: ${{ secrets.CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python -u monitor.py
+      - name: Save token state
+        if: always() && hashFiles('wow-auto/state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: wow-auto/state.json
+          key: wow-token-state-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Report monitor result
+        if: always()
+        run: |
+          if [ "${{ steps.monitor.outcome }}" = "success" ]; then
+            echo "WoW token monitor completed."
+          else
+            echo "::warning::WoW token monitor failed; inspect the run log."
+          fi

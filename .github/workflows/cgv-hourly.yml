@@ -1,0 +1,72 @@
+name: CGV 4-hour booking monitor
+run-name: "CGV hourly · ${{ github.event_name }}"
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cgv-hourly-monitor
+  cancel-in-progress: false
+jobs:
+  monitor:
+    if: ${{ vars.CGV_ENABLED == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CGV_ENABLED: ${{ vars.CGV_ENABLED || 'false' }}
+      HAS_SPLIT_REPO_TOKEN: ${{ secrets.AUTOMATION_REPO_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Checkout separated CGV source
+        if: env.HAS_SPLIT_REPO_TOKEN == 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: kdkim2810/cgv-monitor
+          ref: main
+          path: cgv-monitor
+          token: ${{ secrets.AUTOMATION_REPO_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies
+        run: |
+          if test -f cgv-monitor/requirements.txt; then
+            python -m pip install -r cgv-monitor/requirements.txt
+          else
+            python -m pip install -r requirements.txt
+          fi
+      - name: Install report fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-nanum fonts-noto-cjk
+      - name: Check CGV timetable and send dedicated email (separated source)
+        if: env.HAS_SPLIT_REPO_TOKEN == 'true'
+        working-directory: cgv-monitor
+        env:
+          CGV_MOVIE_NO: "30001943"
+          CGV_MOVIE_NAME: "어벤져스-둠스데이"
+          CGV_RELEASE_DATE: "2026년 12월 16일"
+          CGV_SHOW_DATE: "20261216"
+          GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
+          GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          GMAIL_TO: ${{ secrets.GMAIL_TO }}
+        run: python cgv_doomsday.py
+      - name: Check CGV timetable and send dedicated email (legacy fallback)
+        if: env.HAS_SPLIT_REPO_TOKEN != 'true'
+        env:
+          CGV_MOVIE_NO: "30001943"
+          CGV_MOVIE_NAME: "어벤져스-둠스데이"
+          CGV_RELEASE_DATE: "2026년 12월 16일"
+          CGV_SHOW_DATE: "20261216"
+          GMAIL_RELAY_URL: ${{ secrets.GMAIL_RELAY_URL }}
+          GMAIL_RELAY_TOKEN: ${{ secrets.GMAIL_RELAY_TOKEN }}
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          GMAIL_TO: ${{ secrets.GMAIL_TO }}
+        run: python cgv_doomsday.py

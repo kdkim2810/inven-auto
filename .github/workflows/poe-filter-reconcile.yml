@@ -1,0 +1,116 @@
+name: Reconcile PoE filter delivery
+
+on:
+  schedule:
+    # Four runs/day bound runner usage; manual dispatch remains available.
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/poe-filter-reconcile.yml'
+      - 'poe_filter_sync.py'
+      - 'poe_filter_reconcile.py'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: poe-filter-reconcile
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-24.04
+    env:
+      HAS_SPLIT_REPO_TOKEN: ${{ secrets.AUTOMATION_REPO_TOKEN != '' }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Checkout separated PoE source
+        if: env.HAS_SPLIT_REPO_TOKEN == 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: kdkim2810/poe-auto
+          ref: main
+          path: poe-auto
+          token: ${{ secrets.AUTOMATION_REPO_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Drive client
+        run: python -m pip install google-auth requests
+      - name: Identify Drive service account safely
+        env:
+          WOW_DRIVE_SERVICE_ACCOUNT: ${{ secrets.WOW_DRIVE_SERVICE_ACCOUNT }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+
+          raw = os.environ.get("WOW_DRIVE_SERVICE_ACCOUNT", "")
+          if not raw:
+              raise SystemExit("WOW_DRIVE_SERVICE_ACCOUNT secret is missing")
+          try:
+              account = json.loads(raw)
+          except json.JSONDecodeError as exc:
+              raise SystemExit("Service-account secret is not valid JSON") from exc
+          email = account.get("client_email", "")
+          private_key = account.get("private_key", "")
+          if not isinstance(email, str) or email.count("@") != 1 or "." not in email.rsplit("@", 1)[-1] or any(ch.isspace() for ch in email):
+              raise SystemExit("Service-account client_email is missing or invalid")
+          if not isinstance(private_key, str) or "PRIVATE KEY" not in private_key:
+              raise SystemExit("Service-account private key is missing or invalid")
+          print("Drive service-account secret is configured and structurally valid.")
+          PY
+      - name: Reconcile acknowledged PC delivery
+        id: reconcile
+        continue-on-error: true
+        env:
+          WOW_DRIVE_SERVICE_ACCOUNT: ${{ secrets.WOW_DRIVE_SERVICE_ACCOUNT }}
+          POE_DELIVERY_FILE_ID: ${{ vars.POE_DELIVERY_FILE_ID }}
+          POE_DRIVE_FOLDER_ID: ${{ vars.POE_DRIVE_FOLDER_ID }}
+          POE_DRIVE_CLOUD_STATUS_FILE_ID: ${{ vars.POE_DRIVE_CLOUD_STATUS_FILE_ID }}
+          POE_DRIVE_PC_STATUS_FILE_ID: ${{ vars.POE_DRIVE_PC_STATUS_FILE_ID }}
+        run: |
+          set +e
+          if test -f poe-auto/poe_filter_reconcile.py; then python3 poe-auto/poe_filter_reconcile.py; else python3 poe_filter_reconcile.py; fi
+          result=$?
+          echo "exit_code=$result" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: Record reconciliation result
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          RECONCILE_EXIT_CODE: ${{ steps.reconcile.outputs.exit_code }}
+        with:
+          script: |
+            const fs = require('fs');
+            const path = '.github/diagnostics/poe-reconcile-latest.json';
+            const report = {
+              run_id: context.runId,
+              run_attempt: context.runAttempt,
+              completed_at: new Date().toISOString(),
+              reconcile_exit_code: process.env.RECONCILE_EXIT_CODE || 'not-run',
+              result: process.env.RECONCILE_EXIT_CODE === '0' ? 'success' : 'failed'
+            };
+            let sha;
+            try {
+              const current = await github.rest.repos.getContent({
+                owner: context.repo.owner, repo: context.repo.repo, path
+              });
+              sha = current.data.sha;
+            } catch (error) {
+              if (error.status !== 404) throw error;
+            }
+            await github.rest.repos.createOrUpdateFileContents({
+              owner: context.repo.owner, repo: context.repo.repo, path,
+              message: 'Record latest PoE Drive reconciliation result',
+              content: Buffer.from(JSON.stringify(report, null, 2) + '\\n').toString('base64'),
+              ...(sha ? { sha } : {})
+            });
+      - name: Fail workflow when reconciliation failed
+        if: steps.reconcile.outputs.exit_code != '0'
+        run: exit 1

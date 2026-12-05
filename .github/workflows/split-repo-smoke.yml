@@ -1,0 +1,64 @@
+name: Split repository integration smoke test
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checkout-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repository: kdkim2810/wow-auto
+            path: wow-auto
+          - repository: kdkim2810/cgv-monitor
+            path: cgv-monitor
+          - repository: kdkim2810/poe-auto
+            path: poe-auto
+    steps:
+      - uses: actions/checkout@v6
+      - name: Checkout split repository using central token
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ matrix.repository }}
+          ref: main
+          path: ${{ matrix.path }}
+          token: ${{ secrets.AUTOMATION_REPO_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: ${{ matrix.path }}/requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r ${{ matrix.path }}/requirements.txt
+      - name: Restore cached Korean report fonts
+        if: matrix.path == 'cgv-monitor'
+        id: report-font-cache
+        uses: actions/cache@v4
+        with:
+          path: cgv-monitor/.cache/report-fonts
+          key: report-fonts-ubuntu24-noto-nanum-v1
+      - name: Prepare Korean report fonts (install only on cache miss)
+        if: matrix.path == 'cgv-monitor'
+        working-directory: cgv-monitor
+        run: |
+          set -euo pipefail
+          mkdir -p .cache/report-fonts
+          if [[ ! -s .cache/report-fonts/NotoSansCJK-Regular.ttc || ! -s .cache/report-fonts/NotoSansCJK-Bold.ttc || ! -s .cache/report-fonts/NanumGothic.ttf || ! -s .cache/report-fonts/NanumGothicBold.ttf ]]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends fonts-noto-cjk fonts-nanum
+            install -m 0644 /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc .cache/report-fonts/NotoSansCJK-Regular.ttc
+            install -m 0644 /usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc .cache/report-fonts/NotoSansCJK-Bold.ttc
+            install -m 0644 /usr/share/fonts/truetype/nanum/NanumGothic.ttf .cache/report-fonts/NanumGothic.ttf
+            install -m 0644 /usr/share/fonts/truetype/nanum/NanumGothicBold.ttf .cache/report-fonts/NanumGothicBold.ttf
+          fi
+          test -s .cache/report-fonts/NotoSansCJK-Regular.ttc
+          test -s .cache/report-fonts/NotoSansCJK-Bold.ttc
+      - name: Run repository tests
+        working-directory: ${{ matrix.path }}
+        run: python -m unittest discover -s tests -v

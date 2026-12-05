@@ -1,0 +1,38 @@
+name: Validate PoE Drive credential configuration
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/poe-drive-account-diagnostic.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Validate service-account secret without disclosing identifiers
+        env:
+          WOW_DRIVE_SERVICE_ACCOUNT: ${{ secrets.WOW_DRIVE_SERVICE_ACCOUNT }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+
+          raw = os.environ.get("WOW_DRIVE_SERVICE_ACCOUNT", "")
+          if not raw:
+              raise SystemExit("Drive service-account secret is missing")
+          try:
+              account = json.loads(raw)
+          except json.JSONDecodeError as exc:
+              raise SystemExit("Drive service-account secret is not valid JSON") from exc
+          email = account.get("client_email", "")
+          private_key = account.get("private_key", "")
+          if not isinstance(email, str) or email.count("@") != 1 or not isinstance(private_key, str) or "PRIVATE KEY" not in private_key:
+              raise SystemExit("Drive service-account secret is missing required fields")
+          print("Drive service-account secret is configured and structurally valid.")
+          PY

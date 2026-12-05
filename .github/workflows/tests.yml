@@ -1,0 +1,28 @@
+name: Inven offline checks
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore cached Korean report fonts
+        id: report-font-cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/report-fonts
+          key: report-fonts-ubuntu24-noto-nanum-v1
+      - name: Prepare Korean report fonts (install only on cache miss)
+        run: bash scripts/prepare_report_fonts.sh
+      - name: Install Python test dependencies
+        run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v

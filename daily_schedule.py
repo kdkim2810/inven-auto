@@ -1,0 +1,264 @@
+"""Persist daily attempt state; run at 08:00 and retry once at 09:00 KST."""
+import argparse
+from datetime import datetime, timedelta
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+from zoneinfo import ZoneInfo
+
+KST = ZoneInfo('Asia/Seoul')
+STATE = Path('daily-state.json')
+PLAN = Path('daily-plan.json')
+ARTIFACT = 'inven-daily-state'
+
+
+def now():
+    return datetime.now(KST)
+
+
+def atomic_write(path, content):
+    """Replace a small state file atomically so an interrupted write cannot truncate it."""
+    path = Path(path)
+    temporary = path.with_name(path.name + '.tmp')
+    with temporary.open('w', encoding='utf-8') as stream:
+        stream.write(content)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temporary, path)
+
+
+def validate_state(state):
+    """Fail closed on malformed persisted state; never interpret corruption as a fresh run."""
+    if state == {}:
+        return state
+    required = {'cycle', 'attempts', 'status', 'notice'}
+    if not isinstance(state, dict) or not required <= state.keys():
+        raise ValueError('Invalid daily state; stop rather than repeat a completed run')
+    try:
+        datetime.strptime(state['cycle'], '%Y-%m-%d')
+    except (TypeError, ValueError):
+        raise ValueError('Invalid daily state cycle; stop rather than repeat a completed run') from None
+    if isinstance(state['attempts'], bool) or not isinstance(state['attempts'], int) or state['attempts'] < 0:
+        raise ValueError('Invalid daily state attempt count; stop rather than repeat a completed run')
+    if state['status'] not in ('pending', 'completed'):
+        raise ValueError('Invalid daily state status; stop rather than repeat a completed run')
+    if state['notice'] not in (None, 'initial', 'recovered', 'failed'):
+        raise ValueError('Invalid daily state notice; stop rather than lose a pending notification')
+    for key in ('last_attempt_at', 'notice_sent_at'):
+        if key in state:
+            try:
+                stamp = datetime.fromisoformat(state[key])
+                if stamp.tzinfo is None:
+                    raise ValueError
+            except (TypeError, ValueError):
+                raise ValueError(f'Invalid daily state timestamp ({key}); stop rather than repeat work') from None
+    if 'queued_manual_full' in state and not isinstance(state['queued_manual_full'], bool):
+        raise ValueError('Invalid queued manual FULL flag; stop rather than lose the request')
+    return state
+
+
+def cycle_at(current):
+    current = current.astimezone(KST)
+    return (current.date() - timedelta(days=current.hour < 8)).isoformat()
+
+
+def decide(state, current):
+    # Pending mail must survive day rollover; never discard a notice before Gmail acknowledges it.
+    if state and state.get('notice'):
+        return 'notify', state
+    cycle = cycle_at(current)
+    if not state or state.get('cycle') != cycle:
+        if current.astimezone(KST).hour < 8:
+            return 'idle', state
+        state = {'cycle': cycle, 'attempts': 0, 'status': 'pending', 'notice': None}
+    if state.get('status') == 'completed' or state.get('attempts', 0) >= 2:
+        return 'idle', state
+    if state.get('last_attempt_at'):
+        last = datetime.fromisoformat(state['last_attempt_at'])
+        # Permit exactly one retry at the next hourly slot (09:00 KST).
+        due = last.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        if current < due:
+            return 'idle', state
+    return 'run', state
+
+
+def finish(state, result, current):
+    state = dict(state)
+    first = state['attempts'] == 0
+    state['attempts'] += 1
+    state['last_attempt_at'] = current.isoformat()
+    success = isinstance(result, dict) and result.get('status') == 'completed' and not result.get('failure')
+    state['status'] = 'completed' if success else 'pending'
+    if success:
+        state['notice'] = 'initial' if first else 'recovered'
+    else:
+        # Wait for the 09:00 retry; after two failures send one final email.
+        state['notice'] = 'failed' if state['attempts'] >= 2 else None
+    return state
+
+
+def gh(*args):
+    return subprocess.run(['gh', *args], check=True, capture_output=True, text=True, timeout=60).stdout
+
+
+def bootstrap(result, current):
+    if not isinstance(result, dict) or result.get('is_simulation'):
+        return {}
+    try:
+        stamp = datetime.fromisoformat(result['started_at'])
+        if stamp.tzinfo is None or cycle_at(stamp) != cycle_at(current):
+            return {}
+    except (KeyError, ValueError, TypeError):
+        return {}
+    state = {'cycle': cycle_at(current), 'attempts': 0, 'notice': None}
+    state = finish(state, result, stamp)
+    state['notice'] = None  # The old workflow already mailed this result.
+    return state
+
+
+def load_previous(current):
+    repo = os.environ['GITHUB_REPOSITORY']
+    payload = json.loads(gh('api', f'repos/{repo}/actions/artifacts?name={ARTIFACT}&per_page=20'))
+    candidates = [a for a in payload['artifacts'] if not a['expired'] and
+                  a.get('workflow_run', {}).get('head_branch') == 'main']
+    folder = Path('.daily-previous')
+    if candidates:
+        artifact = max(candidates, key=lambda a: a['created_at'])
+        gh('run', 'download', str(artifact['workflow_run']['id']), '--name', ARTIFACT, '--dir', str(folder))
+        state = json.loads((folder / STATE.name).read_text())
+        validate_state(state)
+        # Keep the verified EXP history beside the durable daily-state artifact.
+        # The checked-in seed remains a fallback for deployments predating this file.
+        history = folder / 'inven-exp-history.json'
+        if history.is_file():
+            temporary = Path('inven-exp-history.json.tmp')
+            shutil.copyfile(history, temporary)
+            os.replace(temporary, Path('inven-exp-history.json'))
+        if state.get('notice'):
+            for name in ('notification-report.md', 'notification-title.txt'):
+                shutil.copyfile(folder / name, name)
+        return state
+    # Migrate an existing deployment without replaying today's completed work.
+    runs = json.loads(gh('api', f'repos/{repo}/actions/workflows/inven.yml/runs?branch=main&per_page=20'))
+    for run in runs['workflow_runs']:
+        if (run['status'] != 'completed' or str(run['id']) == os.getenv('GITHUB_RUN_ID') or
+                not run.get('display_title', '').endswith((' · full', ' · free'))):
+            continue
+        artifacts = json.loads(gh('api', f'repos/{repo}/actions/runs/{run["id"]}/artifacts'))['artifacts']
+        matches = [a for a in artifacts if not a['expired'] and a['name'].startswith('inven-result-')]
+        if not matches:
+            continue
+        artifact = max(matches, key=lambda a: a['created_at'])
+        gh('run', 'download', str(run['id']), '--name', artifact['name'], '--dir', str(folder))
+        file = folder / 'result.json'
+        return bootstrap(json.loads(file.read_text()), current) if file.exists() else {}
+    return {}
+
+
+def output(**values):
+    with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
+        for key, value in values.items():
+            stream.write(f'{key}={str(value).lower() if isinstance(value, bool) else value}\n')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('command', choices=['gate', 'finish', 'notify', 'sent'])
+    args = parser.parse_args()
+    current = now()
+    mode = os.getenv('RUN_MODE', 'full')
+    managed = mode in ('full', 'free', 'retry_notice')
+    manual_execution = (os.getenv('GITHUB_EVENT_NAME') == 'workflow_dispatch' and
+                        managed and mode != 'retry_notice')
+    force_execution = os.getenv('FORCE_RUN') == 'true' or manual_execution
+    if args.command == 'gate':
+        if not managed:
+            atomic_write(PLAN, json.dumps({'managed': False, 'action': 'run'}))
+            output(run=True, notify_only=False, managed=False)
+            return
+        state = load_previous(current)
+        if mode == 'retry_notice':
+            # Safe operator path: deliver only an already-pending notice.
+            # Never run site actions or automatically resume queued FULL work.
+            action = 'notify' if state.get('notice') else 'idle'
+        elif force_execution:
+            # An explicit manual FULL/FREE request is an operator command, not a
+            # scheduled tick. Preserve a pending email first; otherwise run now
+            # even when today's scheduled cycle is already marked completed.
+            if state.get('notice'):
+                if mode == 'full':
+                    state['queued_manual_full'] = True
+                action = 'notify'
+            else:
+                if not state or state.get('cycle') != cycle_at(current):
+                    state = {'cycle': cycle_at(current), 'attempts': 0, 'status': 'pending', 'notice': None}
+                state.pop('queued_manual_full', None)
+                action = 'run'
+        elif state.get('queued_manual_full') and not state.get('notice'):
+            # Recover a queued operator request if dispatching the follow-up run
+            # failed after the pending notification had already been delivered.
+            state.pop('queued_manual_full', None)
+            action = 'run'
+        else:
+            action, state = decide(state, current)
+        resume_after_notice = bool(state.get('queued_manual_full')) and mode != 'retry_notice'
+        atomic_write(STATE, json.dumps(state, ensure_ascii=False))
+        atomic_write(PLAN, json.dumps({'managed': True, 'action': action}))
+        output(run=action == 'run', notify_only=action == 'notify', managed=True,
+               resume_after_notice=resume_after_notice)
+        print('예약 판단:', action, '| 회차:', state.get('cycle', '08시 대기'))
+        return
+    plan = json.loads(PLAN.read_text())
+    if args.command == 'finish':
+        if not plan['managed']:
+            output(notify=True)
+            return
+        if plan['action'] != 'run':
+            state = json.loads(STATE.read_text()) if STATE.exists() else {}
+            report_id = f"{state.get('cycle', '')}:{state.get('notice', '')}" if state.get('notice') else ''
+            output(notify=plan['action'] == 'notify', report_id=report_id)
+            return
+        result = json.loads(Path('result.json').read_text())
+        state = finish(json.loads(STATE.read_text()), result, current)
+        atomic_write(STATE, json.dumps(state, ensure_ascii=False))
+        if state['notice'] == 'recovered':
+            suffix = ' · 해피대낙 세션 갱신 필요' if '해피대낙 세션 갱신 필요' in Path('notification-title.txt').read_text() else ''
+            atomic_write(Path('notification-title.txt'), f'[복구 성공] 인벤 출석·마블 | {state["attempts"]}번째 시도 성공{suffix}\n')
+        elif state['notice'] == 'failed':
+            atomic_write(Path('notification-title.txt'), '[최종 실패] 인벤 출석·마블 | 2회 시도 후 실패\n')
+        if state['notice']:
+            with open('notification-report.md', 'a') as stream:
+                stream.write('\n#### 예약 실행\n\n')
+                stream.write(f'- 이번 회차 시도: {state["attempts"]}회\n')
+                if state['notice'] == 'failed':
+                    stream.write('- 08시 실행과 09시 재시도까지 총 2회 실패했습니다. 오늘 자동 재시도는 중단했으며, 아래 실행 상세에서 원인을 확인할 수 있습니다.\n')
+                elif state['status'] == 'completed':
+                    stream.write('- 처리 완료. 다음 정규 실행은 오전 8시입니다.\n')
+                else:
+                    stream.write('- 09시 재시도에서 복구에 성공했습니다.\n')
+        report_id = f"{state.get('cycle', '')}:{state.get('notice', '')}" if state.get('notice') else ''
+        output(notify=bool(state['notice']), report_id=report_id)
+        return
+    if not plan['managed']:
+        if args.command == 'notify':
+            gh('issue', 'create', '--title', Path('notification-title.txt').read_text().strip(),
+               '--body-file', 'notification-report.md', '--assignee', os.environ['GITHUB_REPOSITORY_OWNER'])
+        return
+    state = json.loads(STATE.read_text())
+    if not state.get('notice'):
+        return
+    if args.command == 'sent':
+        # Acknowledge the notice only after Gmail confirms successful delivery.
+        state['notice'] = None
+        state['notice_sent_at'] = now().isoformat(timespec='seconds')
+        atomic_write(STATE, json.dumps(state, ensure_ascii=False))
+        print('GMAIL_NOTICE_ACKNOWLEDGED')
+        return
+    # Keep the notice pending until the Gmail sender succeeds. If rendering or
+    # delivery fails, the next hourly run retries the same report without rerunning site actions.
+
+
+if __name__ == '__main__':
+    main()
