@@ -187,14 +187,14 @@ def publish(report):
     # Keep old artifact names compatible with earlier runs and tooling.
     Path('failure-report.md').write_text(body, encoding='utf-8')
     Path('failure-title.txt').write_text(title, encoding='utf-8')
-    print(body)
+    print('실행 보고서 생성 완료; 상세 내용은 이메일로 전송하며 공개 로그에는 기록하지 않습니다.')
     if report.get('failure'):
         f = report['failure']
         # Static curated strings only; never include original Playwright errors.
         print('::error title=' + title + '::' + f['title'] + ' 해결: ' + f['actions'][0])
     if os.getenv('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as stream:
-            stream.write(body)
+            stream.write('실행 보고서가 생성되었습니다. 상세 내용은 이메일에서 확인하세요.\\n')
 
 
 
