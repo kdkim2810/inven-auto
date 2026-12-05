@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import uuid
 from zoneinfo import ZoneInfo
 
 KST = ZoneInfo('Asia/Seoul')
@@ -46,6 +47,8 @@ def validate_state(state):
         raise ValueError('Invalid daily state status; stop rather than repeat a completed run')
     if state['notice'] not in (None, 'initial', 'recovered', 'failed'):
         raise ValueError('Invalid daily state notice; stop rather than lose a pending notification')
+    if 'notice_id' in state and (not isinstance(state['notice_id'], str) or not state['notice_id'].strip()):
+        raise ValueError('Invalid daily state notice ID; stop rather than risk duplicate delivery')
     for key in ('last_attempt_at', 'notice_sent_at'):
         if key in state:
             try:
@@ -96,6 +99,11 @@ def finish(state, result, current):
     else:
         # Wait for the 09:00 retry; after two failures send one final email.
         state['notice'] = 'failed' if state['attempts'] >= 2 else None
+    if state['notice']:
+        # New notices get unique IDs; hourly retries retain the persisted ID.
+        state['notice_id'] = uuid.uuid4().hex
+    else:
+        state.pop('notice_id', None)
     return state
 
 
@@ -115,6 +123,7 @@ def bootstrap(result, current):
     state = {'cycle': cycle_at(current), 'attempts': 0, 'notice': None}
     state = finish(state, result, stamp)
     state['notice'] = None  # The old workflow already mailed this result.
+    state.pop('notice_id', None)
     return state
 
 
@@ -179,6 +188,9 @@ def main():
             output(run=True, notify_only=False, managed=False)
             return
         state = load_previous(current)
+        if state.get('notice') and not state.get('notice_id'):
+            # Migrate pending notices from older deployments and persist one stable retry ID.
+            state['notice_id'] = uuid.uuid4().hex
         if mode == 'retry_notice':
             # Safe operator path: deliver only an already-pending notice.
             # Never run site actions or automatically resume queued FULL work.
@@ -217,7 +229,7 @@ def main():
             return
         if plan['action'] != 'run':
             state = json.loads(STATE.read_text()) if STATE.exists() else {}
-            report_id = f"{state.get('cycle', '')}:{state.get('notice', '')}" if state.get('notice') else ''
+            report_id = state.get('notice_id', '') if state.get('notice') else ''
             output(notify=plan['action'] == 'notify', report_id=report_id)
             return
         result = json.loads(Path('result.json').read_text())
@@ -252,6 +264,7 @@ def main():
     if args.command == 'sent':
         # Acknowledge the notice only after Gmail confirms successful delivery.
         state['notice'] = None
+        state.pop('notice_id', None)
         state['notice_sent_at'] = now().isoformat(timespec='seconds')
         atomic_write(STATE, json.dumps(state, ensure_ascii=False))
         print('GMAIL_NOTICE_ACKNOWLEDGED')
