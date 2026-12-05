@@ -250,7 +250,7 @@ def main():
                     stream.write('- 처리 완료. 다음 정규 실행은 오전 8시입니다.\n')
                 else:
                     stream.write('- 09시 재시도에서 복구에 성공했습니다.\n')
-        report_id = f"{state.get('cycle', '')}:{state.get('notice', '')}" if state.get('notice') else ''
+        report_id = state.get('notice_id', '') if state.get('notice') else ''
         output(notify=bool(state['notice']), report_id=report_id)
         return
     if not plan['managed']:
