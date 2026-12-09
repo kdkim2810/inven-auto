@@ -221,14 +221,6 @@ jobs:
           REPORT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           test -s .cache/report-fonts/NotoSansCJK-Regular.ttc
-          if [ "$(TZ=Asia/Seoul date +%F)" = "2027-01-01" ]; then
-            cat >> notification-report.md <<'EOF'
-### LG U+ 멤버십 확인
-- U+one 앱에서 2027년 1월 멤버십 등급(VIP/VVIP/일반)을 확인하세요.
-- VIP/VVIP 유지 여부와 VIP콕 유독 월 4,000원 할인 적용 여부를 확인하세요.
-- 이용 중인 유독(유튜브 프리미엄 + 메가커피 2잔) 최종 결제액이 9,900원인지 13,900원인지 확인하세요.
-EOF
-          fi
           python3 mail_report.py --date-label "$(TZ=Asia/Seoul date +'%Y-%m-%d 일일 점검')"
 
       - name: Send Gmail daily report (multipart HTML + inline PNG)
