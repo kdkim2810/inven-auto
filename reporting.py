@@ -188,7 +188,7 @@ def publish(report):
     Path('failure-report.md').write_text(body, encoding='utf-8')
     Path('failure-title.txt').write_text(title, encoding='utf-8')
     print('실행 보고서 생성 완료; 상세 내용은 이메일로 전송하며 공개 로그에는 기록하지 않습니다.')
-    if report.get('failure'):
+    if report.get('failure') and os.getenv('REPORTING_SUPPRESS_GITHUB_ANNOTATIONS', '').lower() not in {'1', 'true', 'yes'}:
         f = report['failure']
         # Static curated strings only; never include original Playwright errors.
         print('::error title=' + title + '::' + f['title'] + ' 해결: ' + f['actions'][0])
