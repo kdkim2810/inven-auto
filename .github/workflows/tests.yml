@@ -29,3 +29,11 @@ jobs:
         env:
           REPORTING_SUPPRESS_GITHUB_ANNOTATIONS: 'true'
         run: python -m unittest discover -s tests -v
+      - name: Prepare artifact runtime smoke file
+        run: printf '%s\n' 'GitHub Actions upload-artifact v7 smoke test' > artifact-runtime-smoke.txt
+      - name: Verify upload-artifact v7
+        uses: actions/upload-artifact@v7
+        with:
+          name: actions-runtime-smoke
+          path: artifact-runtime-smoke.txt
+          retention-days: 1
