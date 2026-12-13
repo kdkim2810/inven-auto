@@ -70,7 +70,7 @@ jobs:
         run: |
           echo "Explicit FULL/FREE dispatch was not accepted by the daily gate."
           exit 1
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: steps.daily.outputs.run == 'true' || steps.daily.outputs.notify_only == 'true'
         with:
           python-version: '3.12'
@@ -93,7 +93,7 @@ jobs:
         # with no browser/site run. It still needs the report fonts.
         if: steps.daily.outputs.run == 'true' || steps.daily.outputs.notify_only == 'true'
         id: report-font-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .cache/report-fonts
           key: report-fonts-ubuntu24-noto-nanum-v1
@@ -104,6 +104,8 @@ jobs:
         if: steps.daily.outputs.run == 'true'
         continue-on-error: true
         id: checks
+        env:
+          REPORTING_SUPPRESS_GITHUB_ANNOTATIONS: 'true'
         run: python -m unittest discover -s tests -v
       - name: Run
         if: ${{ steps.daily.outputs.run == 'true' && steps.checks.outcome == 'success' && (steps.install.outcome == 'success' || startsWith(env.RUN_MODE, 'notify_')) }}
@@ -125,7 +127,7 @@ jobs:
           esac
       - name: Restore encrypted Happy session
         if: ${{ steps.daily.outputs.run == 'true' && !startsWith(env.RUN_MODE, 'notify_') }}
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .private/session.enc
           key: happy-session-v1-${{ github.run_id }}-${{ github.run_attempt }}
@@ -145,7 +147,7 @@ jobs:
           python happy.py --morning
       - name: Save encrypted Happy session
         if: ${{ always() && !cancelled() && steps.daily.outputs.run == 'true' && hashFiles('.private/session.enc') != '' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .private/session.enc
           key: happy-session-v1-${{ github.run_id }}-${{ github.run_attempt }}
@@ -245,7 +247,7 @@ jobs:
       - name: Save daily attempt state
         id: state_artifact
         if: ${{ always() && steps.daily.outputs.managed == 'true' && hashFiles('daily-state.json') != '' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: inven-daily-state
           path: |
@@ -256,7 +258,7 @@ jobs:
 
       - name: Save sanitized result
         if: ${{ always() && steps.daily.outputs.run == 'true' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: inven-result-${{ github.run_id }}-${{ github.run_attempt }}
           path: happy-result.json
@@ -328,19 +330,21 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install test dependencies
         run: python -m pip install -r requirements.txt
       - name: Restore cached Korean report fonts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .cache/report-fonts
           key: report-fonts-ubuntu24-noto-nanum-v1
       - name: Prepare Korean report fonts
         run: bash scripts/prepare_report_fonts.sh
       - name: Run offline regression tests
+        env:
+          REPORTING_SUPPRESS_GITHUB_ANNOTATIONS: 'true'
         run: python -m unittest discover -s tests -v
       - name: Close assistant test request
         if: ${{ always() && github.event_name == 'issues' }}
@@ -360,7 +364,7 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install mail renderer dependencies
@@ -369,7 +373,7 @@ jobs:
           python -m pip install "Pillow>=10.0.0" "requests>=2.31.0"
       - name: Restore cached Korean report fonts
         id: report-font-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .cache/report-fonts
           key: report-fonts-ubuntu24-noto-nanum-v1
@@ -481,7 +485,7 @@ jobs:
               raise SystemExit(f"Missing EXP details: {missing}")
           PY
       - name: Upload verified report image
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: verified-exp-report
           path: mail-preview/daily-report.png
