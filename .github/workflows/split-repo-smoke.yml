@@ -29,7 +29,7 @@ jobs:
           path: ${{ matrix.path }}
           token: ${{ secrets.AUTOMATION_REPO_TOKEN }}
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: pip
@@ -39,7 +39,7 @@ jobs:
       - name: Restore cached Korean report fonts
         if: matrix.path == 'cgv-monitor'
         id: report-font-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: cgv-monitor/.cache/report-fonts
           key: report-fonts-ubuntu24-noto-nanum-v1
