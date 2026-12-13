@@ -18,7 +18,7 @@ jobs:
       WOW_DRIVE_SERVICE_ACCOUNT: ${{ secrets.WOW_DRIVE_SERVICE_ACCOUNT }}
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Verify offline behavior
@@ -70,7 +70,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh issue create --repo "$GITHUB_REPOSITORY" --title '[설정 변경] POE1 필터 독립 자동갱신 적용 결과' --body-file notification-report.md --assignee "$GITHUB_REPOSITORY_OWNER"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: poe-deployment-result
