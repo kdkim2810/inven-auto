@@ -1,5 +1,9 @@
 name: Happy session read-only check
 on:
+  push:
+    paths:
+      - 'happy.py'
+      - '.github/workflows/happy-check.yml'
   workflow_dispatch:
 permissions:
   contents: read
