@@ -1,0 +1,24 @@
+name: Happy session code validation
+on:
+  push:
+    paths:
+      - 'happy.py'
+      - 'happy-requirements.txt'
+      - '.github/workflows/happy-session-lint.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Compile Python source
+        run: python -m py_compile happy.py
+      - name: Validate dependency declarations
+        run: python -m pip install --dry-run -r happy-requirements.txt
