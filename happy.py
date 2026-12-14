@@ -125,10 +125,14 @@ def load_state(password, account):
     raw = os.getenv('HAPPY_STORAGE_STATE_RAW', '').strip()
     if raw:
         fingerprint = hashlib.sha256(raw.encode()).hexdigest()
+        print(f"[session-check] supplied_seed=true fingerprint={fingerprint[:12]}")
         if data.get('_seed_hash') != fingerprint:
             # Keep the daily submission ledger while replacing an explicitly updated seed.
             data['storage'] = parse_browser_seed(raw, account)
             data['_seed_hash'] = fingerprint
+            print("[session-check] supplied_seed_parsed=true source=GitHub_secret")
+    else:
+        print("[session-check] supplied_seed=false")
     return data
 
 
@@ -157,11 +161,14 @@ def refresh_state(data, password, account):
         if expires is None:
             payload = session['access_token'].split('.')[1]
             expires = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))['exp']
-        if float(expires) > now().timestamp() + 120:
-            return False
         token = session['refresh_token']
         if session['user']['email'].lower() != account.lower() or not isinstance(token, str) or not token:
             raise ValueError
+        seconds_left = int(float(expires) - now().timestamp())
+        print(f"[session-check] auth_payload_parsed=true refresh_token_present=true access_token_expires_in={seconds_left}s")
+        if seconds_left > 120:
+            print("[session-check] refresh_request_skipped=access_token_still_valid")
+            return False
     except (ValueError, KeyError, TypeError, IndexError, AttributeError):
         raise TaskError('저장된 세션의 만료 정보 또는 계정 확인 실패. 세션 재등록 필요.', False, session_required=True) from None
     # This is the site's public anonymous client key, not an account credential.
@@ -173,9 +180,20 @@ def refresh_state(data, password, account):
         with urlopen(request, timeout=30) as response:
             refreshed = json.load(response)
     except HTTPError as exc:
+        # Supabase may return useful error codes (e.g. invalid_grant or
+        # refresh_token_not_found). Log only allow-listed, non-secret fields.
+        error_code = 'unknown'
+        try:
+            payload = json.loads(exc.read().decode('utf-8', errors='replace'))
+            candidate = payload.get('error_code') or payload.get('code') or payload.get('error')
+            if isinstance(candidate, str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', candidate):
+                error_code = candidate
+        except (ValueError, AttributeError, TypeError):
+            pass
+        print(f"[session-check] refresh_http_status={exc.code} provider_error_code={error_code}")
         if exc.code in (400, 401, 403):
-            raise TaskError('해피대낙 갱신 토큰이 만료·취소되어 세션 재등록이 필요합니다.', False, session_required=True) from None
-        raise TaskError('해피대낙 세션 갱신 서버 일시 오류. 1시간 후 재시도합니다.') from None
+            raise TaskError(f'해피대낙 세션 갱신 거부 (HTTP {exc.code}, {error_code}). 세션 재등록 또는 토큰 발급 경로 확인 필요.', False, session_required=True) from None
+        raise TaskError(f'해피대낙 세션 갱신 서버 일시 오류 (HTTP {exc.code}). 1시간 후 재시도합니다.') from None
     except (URLError, TimeoutError, OSError, ValueError):
         raise TaskError('해피대낙 세션 갱신 통신 실패. 1시간 후 재시도합니다.') from None
     try:
