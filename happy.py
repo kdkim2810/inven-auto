@@ -56,13 +56,16 @@ def key(password, account):
 def parse_browser_seed(raw, account):
     from urllib.parse import unquote
     auth_key = 'sb-ddgqoypogfcrkgceykzx-auth-token'
-    auth_pattern = re.escape(auth_key) + r'(?:\.\d+)?'
+    auth_pattern = re.escape(auth_key) + r'(?:\\.\\d+)?'
+    stage = 'raw-size'
     try:
         if len(raw) > 200_000:
             raise ValueError
+        stage = 'outer-json'
         state = json.loads(raw)
         cookies, origins = state.get('cookies', []), state.get('origins', [])
         if cookies:
+            stage = 'cookie-structure'
             if origins or len(cookies) > 20:
                 raise ValueError
             normalized = []
@@ -87,12 +90,14 @@ def parse_browser_seed(raw, account):
                 if any(c['name'] != auth_key + '.' + str(i) for i, c in enumerate(chunks)):
                     raise ValueError
                 value = ''.join(c['value'] for c in chunks)
+            stage = 'cookie-decode'
             value = unquote(value)
             if value.startswith('base64-'):
                 encoded = value[7:]
                 value = base64.urlsafe_b64decode(encoded + '=' * (-len(encoded) % 4)).decode()
             result = {'cookies': normalized, 'origins': []}
         else:
+            stage = 'local-storage-structure'
             if len(origins) != 1 or origins[0]['origin'] != ORIGIN:
                 raise ValueError
             items = origins[0]['localStorage']
@@ -100,15 +105,23 @@ def parse_browser_seed(raw, account):
                 raise ValueError
             value = items[0]['value']
             result = {'cookies': [], 'origins': origins}
+        stage = 'session-json'
         session = json.loads(value)
-        if session['user']['email'].lower() != account.lower():
+        stage = 'account-match'
+        account_match = (isinstance(session.get('user'), dict) and
+                         isinstance(session['user'].get('email'), str) and
+                         session['user']['email'].lower() == account.lower())
+        print(f"[session-check] seed_account_match={str(account_match).lower()}")
+        if not account_match:
             raise ValueError
+        stage = 'token-fields'
         if not isinstance(session['access_token'], str) or not session['access_token']:
             raise ValueError
         if not isinstance(session['refresh_token'], str) or not session['refresh_token']:
             raise ValueError
         return result
     except (ValueError, KeyError, TypeError, AttributeError, UnicodeError):
+        print(f"[session-check] seed_parse_failure_stage={stage}")
         raise TaskError('등록한 해피대낙 세션 형식 또는 계정이 다릅니다. 다시 복사해 등록하세요.', False, session_required=True) from None
 
 
