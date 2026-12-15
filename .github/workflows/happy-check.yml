@@ -1,5 +1,4 @@
 name: Happy session read-only check
-# Fresh push trigger used to validate updated Actions secrets.
 on:
   push:
     paths:
