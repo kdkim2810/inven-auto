@@ -56,24 +56,37 @@ def key(password, account):
 def parse_browser_seed(raw, account):
     from urllib.parse import unquote
     auth_key = 'sb-ddgqoypogfcrkgceykzx-auth-token'
-    auth_pattern = re.escape(auth_key) + r'(?:\\.\\d+)?'
+    auth_pattern = re.escape(auth_key) + r'(?:\.\d+)?'
     stage = 'raw-size'
     try:
         if len(raw) > 200_000:
             raise ValueError
         stage = 'outer-json'
         state = json.loads(raw)
+        if not isinstance(state, dict):
+            raise ValueError
         cookies, origins = state.get('cookies', []), state.get('origins', [])
+        if not isinstance(cookies, list) or not isinstance(origins, list):
+            raise ValueError
         if cookies:
             stage = 'cookie-structure'
-            if origins or len(cookies) > 20:
+            if origins or not 1 <= len(cookies) <= 20:
                 raise ValueError
             normalized = []
             for cookie in cookies:
-                if (not re.fullmatch(auth_pattern, cookie['name']) or
-                        cookie['domain'].lstrip('.') not in
+                if not isinstance(cookie, dict):
+                    raise ValueError
+                name = cookie.get('name')
+                domain = cookie.get('domain')
+                if (not isinstance(name, str) or not re.fullmatch(auth_pattern, name) or
+                        not isinstance(cookie.get('value'), str) or not cookie['value'] or
+                        not isinstance(domain, str) or domain.lstrip('.') not in
                         ('www.xn--b20bo9bgx6cnga.com', 'xn--b20bo9bgx6cnga.com') or
-                        cookie['path'] != '/' or cookie['sameSite'] not in ('Strict', 'Lax', 'None')):
+                        cookie.get('path') != '/' or
+                        cookie.get('sameSite') not in ('Strict', 'Lax', 'None') or
+                        not isinstance(cookie.get('httpOnly'), bool) or
+                        not isinstance(cookie.get('secure'), bool) or
+                        not isinstance(cookie.get('expires'), (int, float))):
                     raise ValueError
                 normalized.append({k: cookie[k] for k in
                                    ('name', 'value', 'domain', 'path', 'expires',
