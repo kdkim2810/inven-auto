@@ -144,10 +144,16 @@ class Bot:
             self.page.wait_for_timeout(350)
         raise StopRun("처리 결과 확인 시간이 초과되었습니다. 같은 작업을 자동 재시도하지 않습니다.", "TIMEOUT")
 
+    # Read-only GET navigation retry delays. GitHub-hosted runners see
+    # intermittent connection resets from Inven (2026-12-22/23 login page
+    # failures), so spread attempts out instead of failing after one retry.
+    NAVIGATION_RETRY_DELAYS_MS = (5000, 15000, 30000)
+
     def goto(self, url):
         # Only read-only GET navigation is retried. Reward buttons, purchases
         # and credential submission never enter this retry path.
-        for attempt in range(1, 3):
+        max_attempts = len(self.NAVIGATION_RETRY_DELAYS_MS) + 1
+        for attempt in range(1, max_attempts + 1):
             try:
                 response = self.page.goto(url, wait_until="domcontentloaded", timeout=45000)
             except Exception as exc:
@@ -172,9 +178,14 @@ class Bot:
                         self.report['connection_recoveries'] += 1
                     return
             self.report['network_diagnostic'] = {'phase':self.report.get('phase'), 'reason':reason, 'attempts':attempt}
-            if attempt == 1 and retryable:
+            # Curated reason only; safe for the public Actions log and lets
+            # connection failures be diagnosed without the failure email.
+            print(f"[연결 진단] {self.report.get('phase')}: {reason} "
+                  f"({attempt}/{max_attempts}회)", flush=True)
+            if attempt < max_attempts and retryable:
                 self.guard()
-                self.page.wait_for_timeout(1500)
+                self.page.wait_for_timeout(
+                    self.NAVIGATION_RETRY_DELAYS_MS[attempt - 1])
                 continue
             raise StopRun(f'페이지 연결 실패: {reason}. 페이지 조회 {attempt}회 후 중단했습니다. 보상 버튼과 구매는 재시도하지 않았습니다.', 'NETWORK') from None
 

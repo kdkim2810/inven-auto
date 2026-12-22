@@ -145,15 +145,16 @@ class ReportingTests(unittest.TestCase):
                 delta_logs(set(), {'[2026-10-31 08:00:00] ' + body})
             self.assertEqual(caught.exception.code, 'HISTORY_MISMATCH')
 
-    def test_get_navigation_retries_once_without_repeating_side_effects(self):
+    def test_get_navigation_retries_with_backoff_without_repeating_side_effects(self):
         class Body:
             def inner_text(self): return '출석 체크'
         class Page:
             def __init__(self, failures):
                 self.failures = failures
                 self.calls = []
+                self.waits = []
             def on(self, *args): pass
-            def wait_for_timeout(self, ms): pass
+            def wait_for_timeout(self, ms): self.waits.append(ms)
             def locator(self, selector):
                 self.assert_body = selector
                 return Body()
@@ -182,11 +183,18 @@ class ReportingTests(unittest.TestCase):
         self.assertEqual(bot.report['connection_recoveries'], 1)
         page = Page(3)
         bot = Bot(page, 'fixture')
+        bot.goto('https://imart.inven.co.kr/attendance/')
+        self.assertEqual(len(page.calls), 4)
+        self.assertEqual(page.waits, [5000, 15000, 30000])
+        self.assertEqual(bot.report['connection_recoveries'], 1)
+        page = Page(9)
+        bot = Bot(page, 'fixture')
         with self.assertRaises(StopRun) as caught:
             bot.goto('https://imart.inven.co.kr/attendance/')
-        self.assertEqual(len(page.calls), 2)
+        self.assertEqual(len(page.calls), 4)
+        self.assertEqual(page.waits, [5000, 15000, 30000])
         self.assertEqual(caught.exception.code, 'NETWORK')
-        self.assertIn('2회', str(caught.exception))
+        self.assertIn('4회', str(caught.exception))
         self.assertNotIn('PRIVATE_VALUE', str(caught.exception))
 
     def test_security_or_unknown_connection_errors_are_not_retried(self):
