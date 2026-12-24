@@ -33,6 +33,11 @@ jobs:
           path: |
             wow-auto/last_id.txt
             wow-auto/fail_count.txt
+            wow-auto/fail_alert_sent.txt
+            wow-auto/failure_events.json
+            wow-auto/adaptive_state.json
+            wow-auto/party_digest_state.json
+            wow-auto/party_review_queue.json
           key: wow-inven-state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: wow-inven-state-
       - name: Run consolidated regression tests
@@ -44,6 +49,7 @@ jobs:
         working-directory: wow-auto
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          DISCORD_PARTY_WEBHOOK: ${{ secrets.DISCORD_PARTY_WEBHOOK }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
         run: python -u scraper.py
@@ -54,6 +60,11 @@ jobs:
           path: |
             wow-auto/last_id.txt
             wow-auto/fail_count.txt
+            wow-auto/fail_alert_sent.txt
+            wow-auto/failure_events.json
+            wow-auto/adaptive_state.json
+            wow-auto/party_digest_state.json
+            wow-auto/party_review_queue.json
           key: wow-inven-state-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Report notifier result
         if: always()

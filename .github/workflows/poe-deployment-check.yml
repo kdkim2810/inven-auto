@@ -1,8 +1,6 @@
 name: PoE independent deployment check
+# Publishes to the live Drive delivery, so it only runs when started by hand.
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/poe-deployment-check.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,12 +19,21 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - name: Verify offline behavior
-        run: python -m unittest discover -s tests -v
       - name: Install browser and Drive client
         run: |
           python -m pip install -r requirements.txt google-auth requests
           python -m playwright install --with-deps chromium
+      - name: Restore cached Korean report fonts
+        uses: actions/cache@v6
+        with:
+          path: .cache/report-fonts
+          key: report-fonts-ubuntu24-noto-nanum-v1
+      - name: Prepare Korean report fonts (install only on cache miss)
+        run: bash scripts/prepare_report_fonts.sh
+      - name: Verify offline behavior
+        env:
+          REPORTING_SUPPRESS_GITHUB_ANNOTATIONS: 'true'
+        run: python -m unittest discover -s tests -v
       - name: Publish official filters independently
         run: python poe_filter_sync.py
       - name: Wait for actual PC acknowledgement and reclaim delivery
@@ -62,14 +69,16 @@ jobs:
         env:
           POE_SYNC_OUTCOME: ${{ job.status == 'success' && 'success' || 'failure' }}
         run: |
-          printf '%s\n' '# POE1 필터 독립 자동갱신 적용 결과' '' '기존 인벤 일일 일정과 Windows 백그라운드 작업에 연결했습니다. 원본 수집·필터 제작·PC 적용에 ChatGPT는 필요하지 않습니다.' > notification-report.md
+          if [ "$POE_SYNC_OUTCOME" = success ]; then label='성공'; else label='실패'; fi
+          printf '%s\n' "# [$label] POE1 필터 독립 자동갱신 적용 결과" '' '기존 인벤 일일 일정과 Windows 백그라운드 작업에 연결했습니다. 원본 수집·필터 제작·PC 적용에 ChatGPT는 필요하지 않습니다.' > notification-report.md
           python poe_filter_report.py
       - name: Record application result in email
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
+          RESULT_LABEL: ${{ job.status == 'success' && '성공' || '실패' }}
         run: |
-          gh issue create --repo "$GITHUB_REPOSITORY" --title '[설정 변경] POE1 필터 독립 자동갱신 적용 결과' --body-file notification-report.md --assignee "$GITHUB_REPOSITORY_OWNER"
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "[설정 변경/$RESULT_LABEL] POE1 필터 독립 자동갱신 적용 결과" --body-file notification-report.md --assignee "$GITHUB_REPOSITORY_OWNER"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
