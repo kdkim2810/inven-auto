@@ -24,6 +24,7 @@
 | `WOW_DRIVE_SERVICE_ACCOUNT` | Google Drive 서비스 계정 JSON | `inven.yml`, `poe-deployment-check.yml`, `poe-drive-account-diagnostic.yml`, `poe-filter-reconcile.yml` | `wow_backup_report.py`, `poe_filter_sync.py`, `poe_filter_report.py`, `poe_filter_reconcile.py` |
 | `AUTOMATION_REPO_TOKEN` | 분리된 저장소 체크아웃용 GitHub 토큰 | `cgv-hourly.yml`, `inven.yml`, `poe-filter-reconcile.yml`, `split-repo-smoke.yml`, `wow-inven-notifier.yml`, `wow-token-monitor.yml` | 워크플로에서만 사용 |
 | `DISCORD_WEBHOOK` | WoW 인벤 알림용 디스코드 웹훅 | `wow-inven-notifier.yml` | 별도 저장소 `wow-auto`의 `scraper.py`에 전달 |
+| `DISCORD_PARTY_WEBHOOK` | WoW 파티 상세 알림용 디스코드 웹훅. `wow-inven-notifier.yml`로 전환하기 전에 등록 필요 | `wow-inven-notifier.yml` | 별도 저장소 `wow-auto`의 `party_digest.py`에 전달 |
 | `GMAIL_USER` | WoW 인벤 알림용 Gmail 계정 | `wow-inven-notifier.yml` | 별도 저장소 `wow-auto`의 `scraper.py`에 전달 |
 | `GMAIL_APP_PASSWORD` | WoW 인벤 알림용 Gmail 앱 비밀번호 | `wow-inven-notifier.yml` | 별도 저장소 `wow-auto`의 `scraper.py`에 전달 |
 | `CLIENT_ID` | WoW 토큰 모니터용 API 클라이언트 ID | `wow-token-monitor.yml` | 별도 저장소 `wow-auto`의 `monitor.py`에 전달 |

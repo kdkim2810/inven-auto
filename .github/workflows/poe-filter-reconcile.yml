@@ -82,7 +82,7 @@ jobs:
           exit 0
       - name: Record reconciliation result
         if: always()
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           RECONCILE_EXIT_CODE: ${{ steps.reconcile.outputs.exit_code }}
         with:
@@ -108,7 +108,7 @@ jobs:
             await github.rest.repos.createOrUpdateFileContents({
               owner: context.repo.owner, repo: context.repo.repo, path,
               message: 'Record latest PoE Drive reconciliation result',
-              content: Buffer.from(JSON.stringify(report, null, 2) + '\\n').toString('base64'),
+              content: Buffer.from(JSON.stringify(report, null, 2) + '\n').toString('base64'),
               ...(sha ? { sha } : {})
             });
       - name: Fail workflow when reconciliation failed
