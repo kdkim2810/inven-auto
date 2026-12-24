@@ -1,6 +1,7 @@
 {
-  "run_id": 51526380003,
-  "completed_at": "2026-12-24T06:25:34.085Z",
+  "run_id": 51529362489,
+  "run_attempt": 1,
+  "completed_at": "2026-12-24T06:45:07.401Z",
   "reconcile_exit_code": "0",
   "result": "success"
-}\n
+}
