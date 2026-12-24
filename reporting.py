@@ -5,7 +5,14 @@ from pathlib import Path
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+# Repeating the same credentials cannot fix these; the user has to act first.
+TERMINAL_CODES = frozenset({
+    'CONFIG_MISSING', 'PASSWORD_CHANGE_REQUIRED', 'CAPTCHA_REQUIRED', 'SESSION_EXPIRED'})
+
 GUIDES = {
+    'PASSWORD_CHANGE_REQUIRED': ('인벤이 비밀번호 변경을 요구해 로그인하지 못했습니다.', '비밀번호 변경 안내가 표시됐고 본인 계정이 확인되지 않았습니다. 다시 시도해도 같은 화면이 나올 가능성이 큽니다.', ['인벤에 직접 로그인해 비밀번호 변경 화면을 처리하세요.', '비밀번호를 바꿨다면 GitHub Secrets의 INVEN_PASSWORD를 직접 갱신하세요. 채팅이나 이슈에는 적지 마세요.', 'Actions에서 mode=check로 로그인만 점검하세요.']),
+    'CAPTCHA_REQUIRED': ('인벤이 캡차(자동입력 방지) 확인을 요구해 멈췄습니다.', '반복 접속이나 새로운 접속 환경 때문에 사람 확인이 필요할 수 있습니다. 프로그램은 캡차를 풀거나 우회하지 않습니다.', ['반복 실행하지 말고 인벤에 직접 로그인해 캡차가 나오는지 확인하세요.', '직접 로그인이 정상이면 시간을 두고 mode=check로 점검하세요.']),
+    'SESSION_EXPIRED': ('작업 도중 로그인 상태가 풀렸습니다.', '세션 만료 또는 다른 곳에서의 로그인·비밀번호 변경일 수 있습니다. 일부 작업은 이미 처리되었을 수 있습니다.', ['아래 완료된 작업과 인벤 마블의 보상·구매 내역을 먼저 확인하세요.', '인벤에 직접 로그인해 추가 인증이나 안내가 있는지 확인하세요.', '확인 뒤 mode=check로 점검하고, 정상이면 직접 다시 실행하세요.']),
     'SITE_MAINTENANCE': ('인벤 점검 중으로 해당 작업을 건너뛰었습니다.', '사이트의 점검 안내 또는 매월 1일 03:50~11:00(한국시간) 정기 정보 갱신 규칙을 확인했습니다.', ['점검이 끝나면 다음 오전 8시 또는 오후 8시 예약에서 다시 확인합니다.', '비밀번호 변경이나 주사위 재구매는 필요하지 않습니다.']),
     'NOTES_READ': ('출석 보상 쪽지의 읽음 처리를 완료하지 못했습니다.', '쪽지함 화면 변경, 로그인 상태 또는 목록·읽음 확인 지연일 수 있습니다. 출석과 마블 결과는 아래 완료 내역을 따로 확인하세요.', ['인벤 쪽지함에서 오늘 관리자가 보낸 [인벤 출석체크] 보상 쪽지가 읽음 상태인지 확인하세요.', '이미 받은 보상을 다시 받거나 주사위를 다시 구매할 필요는 없습니다.', '반복되면 실행 링크와 중단 단계를 보내 쪽지함 처리 수정을 요청하세요.']),
     'CONFIG_MISSING': ('인벤 로그인 정보가 등록되지 않았습니다.', 'GitHub에 저장된 아이디 또는 비밀번호가 비어 있을 수 있습니다.', ['저장소 Settings → Secrets and variables → Actions를 여세요.', 'INVEN_ID와 INVEN_PASSWORD를 직접 등록하거나 수정하세요. 채팅이나 이슈에는 적지 마세요.', 'Actions에서 mode=check로 로그인만 점검하세요.']),
