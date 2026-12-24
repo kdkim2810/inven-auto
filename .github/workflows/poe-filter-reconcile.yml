@@ -20,7 +20,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Off season: no Drive access and no per-run commit. GitHub disables every scheduled
+  # workflow here (including inven.yml) after 60 days without a commit, so record one
+  # only when main has been quiet for 30 days.
+  paused:
+    if: github.event_name == 'schedule' && vars.POE_FILTER_UPDATES_ENABLED != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Keep schedules alive while PoE updates are paused
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+            const path = '.github/diagnostics/poe-reconcile-latest.json';
+            const { data: [latest] } = await github.rest.repos.listCommits({ ...repo, sha: 'main', per_page: 1 });
+            const days = (Date.now() - Date.parse(latest.commit.committer.date)) / 86400000;
+            if (days < 30) {
+              core.notice(`PoE updates are paused; nothing to reconcile (last commit ${Math.floor(days)} days ago).`);
+              return;
+            }
+            const report = { run_id: context.runId, completed_at: new Date().toISOString(), result: 'paused' };
+            const current = await github.rest.repos.getContent({ ...repo, path, ref: 'main' });
+            await github.rest.repos.createOrUpdateFileContents({
+              ...repo, path, branch: 'main', sha: current.data.sha,
+              message: 'Keep scheduled workflows active while PoE updates are paused',
+              content: Buffer.from(JSON.stringify(report, null, 2) + '\n').toString('base64')
+            });
   reconcile:
+    if: github.event_name == 'workflow_dispatch' || vars.POE_FILTER_UPDATES_ENABLED == 'true'
     runs-on: ubuntu-24.04
     env:
       HAS_SPLIT_REPO_TOKEN: ${{ secrets.AUTOMATION_REPO_TOKEN != '' }}

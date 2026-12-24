@@ -43,7 +43,7 @@
 |---|---|---|---|
 | `INVEN_NICKNAME` | 로그인 확인에 쓰는 인벤 닉네임 | `inven.yml` | `main.py` |
 | `CGV_ENABLED` | CGV 모니터 실행 여부 | `cgv-hourly.yml` | `cgv_doomsday.py` |
-| `POE_FILTER_UPDATES_ENABLED` | PoE 필터 갱신 여부 | `inven.yml` | `poe_filter_report.py` |
+| `POE_FILTER_UPDATES_ENABLED` | PoE 필터 갱신 여부 | `inven.yml`, `poe-filter-reconcile.yml` | `poe_filter_report.py` |
 | `POE_DELIVERY_FILE_ID` | PoE 전달 파일 ID | `inven.yml`, `poe-filter-reconcile.yml` | `poe_filter_sync.py`, `poe_filter_reconcile.py` |
 | `POE_DRIVE_FOLDER_ID` | PoE Drive 폴더 ID | `inven.yml`, `poe-filter-reconcile.yml` | `poe_filter_sync.py` |
 | `POE_DRIVE_CLOUD_STATUS_FILE_ID` | PoE 클라우드 상태 파일 ID | `inven.yml`, `poe-filter-reconcile.yml` | `poe_filter_sync.py` |
