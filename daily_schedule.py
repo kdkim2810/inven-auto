@@ -9,6 +9,8 @@ import subprocess
 import uuid
 from zoneinfo import ZoneInfo
 
+from reporting import GUIDES, TERMINAL_CODES
+
 KST = ZoneInfo('Asia/Seoul')
 STATE = Path('daily-state.json')
 PLAN = Path('daily-plan.json')
@@ -57,6 +59,8 @@ def validate_state(state):
                     raise ValueError
             except (TypeError, ValueError):
                 raise ValueError(f'Invalid daily state timestamp ({key}); stop rather than repeat work') from None
+    if 'stop_reason' in state and state['stop_reason'] not in TERMINAL_CODES:
+        raise ValueError('Invalid daily state stop reason; stop rather than repeat a blocked login')
     if 'queued_manual_full' in state and not isinstance(state['queued_manual_full'], bool):
         raise ValueError('Invalid queued manual FULL flag; stop rather than lose the request')
     return state
@@ -76,7 +80,7 @@ def decide(state, current):
         if current.astimezone(KST).hour < 8:
             return 'idle', state
         state = {'cycle': cycle, 'attempts': 0, 'status': 'pending', 'notice': None}
-    if state.get('status') == 'completed' or state.get('attempts', 0) >= 2:
+    if state.get('status') == 'completed' or state.get('attempts', 0) >= 2 or state.get('stop_reason'):
         return 'idle', state
     if state.get('last_attempt_at'):
         last = datetime.fromisoformat(state['last_attempt_at'])
@@ -92,13 +96,19 @@ def finish(state, result, current):
     first = state['attempts'] == 0
     state['attempts'] += 1
     state['last_attempt_at'] = current.isoformat()
+    state.pop('stop_reason', None)
     success = isinstance(result, dict) and result.get('status') == 'completed' and not result.get('failure')
     state['status'] = 'completed' if success else 'pending'
     if success:
         state['notice'] = 'initial' if first else 'recovered'
     else:
         # Wait for the 09:00 retry; after two failures send one final email.
-        state['notice'] = 'failed' if state['attempts'] >= 2 else None
+        # States only the user can resolve skip the retry and are mailed now.
+        problem = result.get('failure') if isinstance(result, dict) else None
+        code = problem.get('code') if isinstance(problem, dict) else None
+        if code in TERMINAL_CODES:
+            state['stop_reason'] = code
+        state['notice'] = 'failed' if state['attempts'] >= 2 or code in TERMINAL_CODES else None
     if state['notice']:
         # New notices get unique IDs; hourly retries retain the persisted ID.
         state['notice_id'] = uuid.uuid4().hex
@@ -127,6 +137,26 @@ def bootstrap(result, current):
     return state
 
 
+def restore_notice(folder, state):
+    """Restore a pending notice; the public state artifact omits the full report."""
+    names = ('notification-report.md', 'notification-title.txt')
+    if all((folder / name).is_file() for name in names):
+        for name in names:
+            shutil.copyfile(folder / name, name)
+        return
+    label = '실패' if state['notice'] == 'failed' else '성공'
+    lines = [f'### {label} | 인벤 출석·마블', '',
+             f"- **처리 내용:** {state['cycle']} 회차 결과 메일이 늦게 전달되었습니다.", '',
+             '#### 지연된 결과 안내', '',
+             f"- {state['cycle']} 회차 결과: {label} (시도 {state['attempts']}회)",
+             '- 상세 보고서는 공개 저장소에 보관하지 않아 이 메일에 포함하지 못했습니다.']
+    if state.get('stop_reason'):
+        lines.append('- 원인: ' + GUIDES[state['stop_reason']][0])
+    lines.append('- 출석·보상·구매 내역은 인벤에서 직접 확인하세요.')
+    atomic_write('notification-report.md', '\n'.join(lines) + '\n')
+    atomic_write('notification-title.txt', f'[{label}] 인벤 출석·마블 | 지연된 결과 안내\n')
+
+
 def load_previous(current):
     repo = os.environ['GITHUB_REPOSITORY']
     payload = json.loads(gh('api', f'repos/{repo}/actions/artifacts?name={ARTIFACT}&per_page=20'))
@@ -146,8 +176,7 @@ def load_previous(current):
             shutil.copyfile(history, temporary)
             os.replace(temporary, Path('inven-exp-history.json'))
         if state.get('notice'):
-            for name in ('notification-report.md', 'notification-title.txt'):
-                shutil.copyfile(folder / name, name)
+            restore_notice(folder, state)
         return state
     # Migrate an existing deployment without replaying today's completed work.
     runs = json.loads(gh('api', f'repos/{repo}/actions/workflows/inven.yml/runs?branch=main&per_page=20'))
@@ -239,12 +268,15 @@ def main():
             suffix = ' · 해피대낙 세션 갱신 필요' if '해피대낙 세션 갱신 필요' in Path('notification-title.txt').read_text() else ''
             atomic_write(Path('notification-title.txt'), f'[복구 성공] 인벤 출석·마블 | {state["attempts"]}번째 시도 성공{suffix}\n')
         elif state['notice'] == 'failed':
-            atomic_write(Path('notification-title.txt'), '[최종 실패] 인벤 출석·마블 | 2회 시도 후 실패\n')
+            cause = '재시도 중단: ' + GUIDES[state['stop_reason']][0] if state.get('stop_reason') else '2회 시도 후 실패'
+            atomic_write(Path('notification-title.txt'), f'[최종 실패] 인벤 출석·마블 | {cause}\n')
         if state['notice']:
             with open('notification-report.md', 'a') as stream:
                 stream.write('\n#### 예약 실행\n\n')
                 stream.write(f'- 이번 회차 시도: {state["attempts"]}회\n')
-                if state['notice'] == 'failed':
+                if state.get('stop_reason'):
+                    stream.write('- 다시 시도해도 해결되지 않는 상태라 이번 회차의 예약 재시도를 중단했습니다. 위 확인할 사항을 처리한 뒤 직접 실행하세요.\n')
+                elif state['notice'] == 'failed':
                     stream.write('- 08시 실행과 09시 재시도까지 총 2회 실패했습니다. 오늘 자동 재시도는 중단했으며, 아래 실행 상세에서 원인을 확인할 수 있습니다.\n')
                 elif state['status'] == 'completed':
                     stream.write('- 처리 완료. 다음 정규 실행은 오전 8시입니다.\n')

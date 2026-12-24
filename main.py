@@ -15,7 +15,7 @@ from urllib.parse import urljoin, urlsplit, urlencode
 from core import Budget, StopRun, delta_logs, parse_counts, parse_log_rows, purchase_price
 from inven_exp import earned_between, forecast as exp_forecast, normalize_history, parse_progress_text, record_day, should_skip_partial_first_day
 
-from reporting import base_report, failure, publish
+from reporting import TERMINAL_CODES, base_report, failure, publish
 
 BASE = "https://imart.inven.co.kr"
 LOGIN = "https://member.inven.co.kr/user/scorpio/mlogin"
@@ -37,6 +37,28 @@ def navigation_error_kind(exc):
         if token in message:
             return reason, True
     return '분류되지 않은 페이지 연결 오류', False
+
+
+# Wording and selectors below are best-effort: no capture of the real Inven
+# password-change or CAPTCHA screen was available when they were written.
+PASSWORD_CHANGE = re.compile(
+    r'비밀번호[^\n]{0,20}(?:변경|재설정|바꾸|바꿔)[^\n]{0,15}'
+    r'(?:하셔야|해야|해\s*주|하시기|하시겠|하세요|필요|권장|주세요)'
+    r'|\d+\s*(?:개월|일)[^\n]{0,40}비밀번호[^\n]{0,20}(?:변경|바꾸)')
+CAPTCHA_TEXT = re.compile(
+    r'자동\s*(?:입력|등록|가입|로그인)\s*방지|보안\s*문자|로봇이\s*아닙니다|captcha', re.I)
+SESSION_EXPIRED = re.compile(
+    r'세션[^\n]{0,15}(?:만료|종료)|로그인[^\n]{0,10}(?:만료|풀렸|필요|후\s*이용)|로그인\s*(?:해\s*주|하세요|하셔야)')
+# Visible challenges only. An invisible reCAPTCHA badge is present on pages
+# that work normally and must not stop the run.
+CAPTCHA_WIDGETS = ', '.join((
+    'iframe[src*="/recaptcha/"][src*="/bframe"]:visible',
+    'iframe[src*="/recaptcha/"][src*="/anchor"]:not([src*="size=invisible"]):visible',
+    'iframe[src*="hcaptcha.com"]:not([src*="size=invisible"]):visible',
+    'iframe[src*="challenges.cloudflare.com"]:visible',
+    'input[name*="captcha" i]:not([type="hidden"]):visible',
+    'img[src*="captcha" i]:visible',
+))
 
 
 def note_list_url(value, current_url):
@@ -89,10 +111,19 @@ class Bot:
         self.report = ProgressReport(base_report())
         self.experience_before = None
         self.dialog_code = 'PROCESS_STOPPED'
+        self.submitting_login = False
+        self.login_verified = False
+        self.password_change_seen = False
         page.on("dialog", self.dialog)
 
     def dialog(self, dialog):
         msg = dialog.message
+        if self.submitting_login and dialog.type in ("alert", "confirm") and PASSWORD_CHANGE.search(msg):
+            # May be only a recommendation. login() decides after the
+            # read-only account check instead of stopping here.
+            self.password_change_seen = True
+            dialog.dismiss()
+            return
         if dialog.type == "confirm":
             try:
                 if not self.pending_purchase:
@@ -120,6 +151,12 @@ class Bot:
             elif '부족' in msg:
                 self.dialog_code = 'BALANCE_LOW'
                 self.dialog_stop = '추가 주사위를 구매할 이니가 부족합니다.'
+            elif CAPTCHA_TEXT.search(msg):
+                self.dialog_code = 'CAPTCHA_REQUIRED'
+                self.dialog_stop = '사이트가 캡차(자동입력 방지) 확인을 요구해 중단했습니다.'
+            elif self.login_verified and SESSION_EXPIRED.search(msg):
+                self.dialog_code = 'SESSION_EXPIRED'
+                self.dialog_stop = '로그인 확인 뒤 사이트가 다시 로그인을 요구했습니다.'
             elif re.search(r'로그인|비밀번호|인증|보안', msg):
                 self.dialog_code = 'AUTH_REQUIRED'
                 self.dialog_stop = '사이트가 로그인 또는 인증 확인을 요구했습니다.'
@@ -144,6 +181,51 @@ class Bot:
             self.page.wait_for_timeout(350)
         raise StopRun("처리 결과 확인 시간이 초과되었습니다. 같은 작업을 자동 재시도하지 않습니다.", "TIMEOUT")
 
+    def page_text(self):
+        """Best-effort visible text; empty while the page is navigating."""
+        try:
+            text = self.page.locator("body").inner_text(timeout=3000)
+        except Exception:
+            return ''
+        return text if isinstance(text, str) else ''
+
+    def captcha_visible(self):
+        try:
+            count = self.page.locator(CAPTCHA_WIDGETS).count()
+        except Exception:
+            return False
+        return isinstance(count, int) and count > 0
+
+    def stop_on_captcha(self):
+        # Detection only: never interact with, solve or work around it.
+        if self.captcha_visible():
+            raise StopRun('로그인 화면에 캡차(자동입력 방지)가 표시되어 중단했습니다.', 'CAPTCHA_REQUIRED')
+
+    def password_change_form(self):
+        """A new-password form has at least two visible password inputs."""
+        try:
+            count = self.page.locator('input[type="password"]:visible').count()
+        except Exception:
+            return False
+        return isinstance(count, int) and count >= 2
+
+    def logged_out(self):
+        """Positive evidence of a logged-out page; unknown is never logged out."""
+        if '/mlogin' in str(getattr(self.page, 'url', '')):
+            return True
+        try:
+            count = self.page.get_by_role("button", name="로그인", exact=True).count()
+        except Exception:
+            return False
+        return isinstance(count, int) and count > 0
+
+    def classify(self, exc):
+        """Name a session loss that surfaced as a vague wait failure."""
+        if (self.login_verified and getattr(exc, 'code', None) in (None, 'TIMEOUT', 'NOTES_READ')
+                and self.logged_out()):
+            return StopRun('작업 중 로그인 상태가 풀린 화면을 확인했습니다.', 'SESSION_EXPIRED')
+        return exc
+
     # Read-only GET navigation retry delays. GitHub-hosted runners see
     # intermittent connection resets from Inven (2026-12-22/23 login page
     # failures), so spread attempts out instead of failing after one retry.
@@ -165,14 +247,17 @@ class Bot:
                 if maintenance_notice(body):
                     self.report['maintenance_reason'] = '인벤 점검 중: 사이트의 현재 점검 안내 확인'
                     raise StopRun(self.report['maintenance_reason'], 'SITE_MAINTENANCE')
+                # Challenge pages are often served as 403/503; check them
+                # before treating a 5xx status as a transient server error.
+                if re.search(r"verify you are human|checking your browser|access denied|자동화된|비정상적인 접근", body, re.I):
+                    raise StopRun("사이트 보안 확인/접근 차단 안내로 중단했습니다.", "SITE_BLOCKED")
                 if status is not None and status >= 500:
                     reason, retryable = '인벤 서버 오류(HTTP 5xx)', True
                 else:
-                    body = self.page.locator("body").inner_text()
-                    if re.search(r"verify you are human|checking your browser|access denied|자동화된|비정상적인 접근", body, re.I):
-                        raise StopRun("사이트 보안 확인/접근 차단 안내로 중단했습니다.", "SITE_BLOCKED")
                     if status is not None and status >= 400:
-                        raise StopRun('사이트가 페이지 요청을 거절했습니다. 반복 조회하지 않습니다.', 'NETWORK')
+                        raise StopRun(f'사이트가 페이지 요청을 거절했습니다(HTTP {status}). 반복 조회하지 않습니다.', 'NETWORK')
+                    if self.login_verified and '/mlogin' in str(getattr(self.page, 'url', '')):
+                        raise StopRun('페이지 이동 중 로그인 화면으로 돌아갔습니다.', 'SESSION_EXPIRED')
                     if attempt > 1:
                         self.report.setdefault('connection_recoveries', 0)
                         self.report['connection_recoveries'] += 1
@@ -307,21 +392,36 @@ class Bot:
         self.report["phase"] = "인벤 로그인 페이지 연결"
         self.goto(LOGIN)
         self.report["phase"] = "아이디와 비밀번호 입력"
+        self.stop_on_captcha()
         self.page.locator('input[name="user_id"]').fill(user)
         self.page.locator('input[name="password"]').fill(password)
         self.report["phase"] = "로그인 요청 및 인증 결과 확인"
+        # Only wording that appears after submission counts as evidence, so
+        # permanent help text on the login page cannot stop a valid login.
+        text_before = self.page_text()
+        self.submitting_login = True
         self.page.locator("#loginBtn").click()
         self.report['login_request_submitted'] = True
         # A successful first login may stay on member.inven.co.kr to display
         # daily login rewards. URL departure alone is not authentication proof.
         transition_timeout = False
+        def left_login_page():
+            self.stop_on_captcha()
+            return "/mlogin" not in self.page.url
         try:
-            self.wait(lambda: "/mlogin" not in self.page.url, 25)
+            self.wait(left_login_page, 25)
         except StopRun as exc:
             if exc.code != 'TIMEOUT':
                 raise
             transition_timeout = True
         self.guard()
+        self.stop_on_captcha()
+        text_after = self.page_text()
+        if CAPTCHA_TEXT.search(text_after) and not CAPTCHA_TEXT.search(text_before):
+            raise StopRun('로그인 제출 뒤 캡차(자동입력 방지) 안내가 표시되어 중단했습니다.', 'CAPTCHA_REQUIRED')
+        if self.password_change_form() or (
+                PASSWORD_CHANGE.search(text_after) and not PASSWORD_CHANGE.search(text_before)):
+            self.password_change_seen = True
         login_form_remained = self.page.locator('#loginBtn').is_visible()
         self.report['login_transition'] = (
             '로그인 화면 전환 시간 초과' if transition_timeout else
@@ -332,10 +432,19 @@ class Bot:
         self.goto(BASE + "/attendance/")
         try:
             self.account_check()
-        except StopRun as exc:
-            if exc.code == 'TIMEOUT' and login_form_remained:
+        except Exception as exc:
+            if getattr(exc, 'code', None) != 'TIMEOUT' and type(exc).__name__ != 'TimeoutError':
+                raise
+            if self.password_change_seen:
+                raise StopRun('로그인 제출 뒤 비밀번호 변경 화면이 표시됐고, 출석 페이지에서 본인 계정이 확인되지 않았습니다.', 'PASSWORD_CHANGE_REQUIRED') from None
+            if login_form_remained:
                 raise StopRun('로그인 제출 후에도 로그인 입력 화면이 남았고, 출석 페이지에서 본인 계정도 확인되지 않았습니다.', 'AUTH_FAILED') from None
+            if self.logged_out():
+                raise StopRun('로그인 제출 후 출석 페이지가 로그아웃 상태로 표시됐습니다.', 'AUTH_FAILED') from None
             raise
+        finally:
+            self.submitting_login = False
+        self.login_verified = True
         self.report["login"] = "로그인 성공; 본인 닉네임 확인 완료; " + self.report['login_transition']
         if self.check_only:
             self.report["phase"] = "읽기 전용 인벤 레벨·경험치 확인"
@@ -518,7 +627,8 @@ class Bot:
         self.report["phase"] = "마블 페이지 연결"
         self.goto(BASE + "/imarble/")
         if self.page.get_by_role("button", name="로그인", exact=True).count():
-            raise StopRun("마블 페이지에서 로그인 상태가 확인되지 않습니다.", "AUTH_REQUIRED")
+            raise StopRun("마블 페이지에서 로그인 상태가 확인되지 않습니다.",
+                          "SESSION_EXPIRED" if self.login_verified else "AUTH_REQUIRED")
         self.report["phase"] = "마블 잔여 주사위 횟수 읽기"
         self.page.locator("#imarbleBoard .rollingDice").wait_for()
         free, paid = self.counts()
@@ -629,6 +739,14 @@ def record_error(report, exc):
             type(exc).__name__)
 
 
+def log_failure(report):
+    """Curated code and phase only; the Actions log is public."""
+    problem = report.get('failure')
+    if problem:
+        retry = '중단' if problem['code'] in TERMINAL_CODES else '가능'
+        print(f"[중단 원인] {problem['code']} | 단계: {report.get('phase')} | 예약 재시도: {retry}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--check-only', action='store_true')
@@ -657,7 +775,7 @@ def main():
                 report['status'] = 'check_passed' if args.check_only else 'completed'
                 report['phase'] = '전체 처리 및 손익 확인 완료'
             except Exception as exc:
-                record_error(report, exc)
+                record_error(report, bot.classify(exc) if bot else exc)
             finally:
                 if bot:
                     if not args.check_only and 'experience_after' not in report:
@@ -677,6 +795,7 @@ def main():
     except Exception as exc:
         if report.get('failure') is None:
             record_error(report, exc)
+    log_failure(report)
     publish(report)
     return 0 if report['status'] in ('completed', 'check_passed') else 1
 
