@@ -1,4 +1,8 @@
-"""Persist daily attempt state; run at 08:00 and retry once at 09:00 KST."""
+"""Persist daily attempt state; run at 08:00 and retry once at 09:00 KST.
+
+Inven resets connections from some GitHub runners. When that happens on the login
+page, before credentials are sent, the run is repeated on a fresh runner instead.
+"""
 import argparse
 from datetime import datetime, timedelta
 import json
@@ -15,6 +19,8 @@ KST = ZoneInfo('Asia/Seoul')
 STATE = Path('daily-state.json')
 PLAN = Path('daily-plan.json')
 ARTIFACT = 'inven-daily-state'
+LOGIN_PHASE = '인벤 로그인 페이지 연결'
+MAX_CONNECT_RETRIES = 3
 
 
 def now():
@@ -61,6 +67,11 @@ def validate_state(state):
                 raise ValueError(f'Invalid daily state timestamp ({key}); stop rather than repeat work') from None
     if 'stop_reason' in state and state['stop_reason'] not in TERMINAL_CODES:
         raise ValueError('Invalid daily state stop reason; stop rather than repeat a blocked login')
+    retries = state.get('connect_retries', 0)
+    if isinstance(retries, bool) or not isinstance(retries, int) or not 0 <= retries <= MAX_CONNECT_RETRIES:
+        raise ValueError('Invalid connection retry count; stop rather than retry without a limit')
+    if 'retry_queued' in state and not isinstance(state['retry_queued'], bool):
+        raise ValueError('Invalid queued retry flag; stop rather than repeat work')
     if 'queued_manual_full' in state and not isinstance(state['queued_manual_full'], bool):
         raise ValueError('Invalid queued manual FULL flag; stop rather than lose the request')
     return state
@@ -80,7 +91,9 @@ def decide(state, current):
         if current.astimezone(KST).hour < 8:
             return 'idle', state
         state = {'cycle': cycle, 'attempts': 0, 'status': 'pending', 'notice': None}
-    if state.get('status') == 'completed' or state.get('attempts', 0) >= 2 or state.get('stop_reason'):
+    # A queued fresh-runner retry that never started falls back to the hourly tick.
+    exhausted = state.get('attempts', 0) >= 2 and not state.get('retry_queued')
+    if state.get('status') == 'completed' or exhausted or state.get('stop_reason'):
         return 'idle', state
     if state.get('last_attempt_at'):
         last = datetime.fromisoformat(state['last_attempt_at'])
@@ -91,8 +104,20 @@ def decide(state, current):
     return 'run', state
 
 
+def failed_before_login(result):
+    """Only a dropped login-page load, where no credential, reward or purchase was sent."""
+    if not isinstance(result, dict) or result.get('login_request_submitted'):
+        return False
+    problem, network = result.get('failure'), result.get('network_diagnostic')
+    return (isinstance(problem, dict) and problem.get('code') == 'NETWORK' and
+            isinstance(network, dict) and network.get('phase') == LOGIN_PHASE and
+            result.get('phase') == LOGIN_PHASE)
+
+
 def finish(state, result, current):
     state = dict(state)
+    retries = state.pop('connect_retries', 0)
+    state.pop('retry_queued', None)
     first = state['attempts'] == 0
     state['attempts'] += 1
     state['last_attempt_at'] = current.isoformat()
@@ -108,7 +133,12 @@ def finish(state, result, current):
         code = problem.get('code') if isinstance(problem, dict) else None
         if code in TERMINAL_CODES:
             state['stop_reason'] = code
-        state['notice'] = 'failed' if state['attempts'] >= 2 or code in TERMINAL_CODES else None
+        if failed_before_login(result) and retries < MAX_CONNECT_RETRIES:
+            state['connect_retries'] = retries + 1
+            state['retry_queued'] = True
+            state['notice'] = None
+        else:
+            state['notice'] = 'failed' if state['attempts'] >= 2 or code in TERMINAL_CODES else None
     if state['notice']:
         # New notices get unique IDs; hourly retries retain the persisted ID.
         state['notice_id'] = uuid.uuid4().hex
@@ -268,7 +298,7 @@ def main():
             suffix = ' · 해피대낙 세션 갱신 필요' if '해피대낙 세션 갱신 필요' in Path('notification-title.txt').read_text() else ''
             atomic_write(Path('notification-title.txt'), f'[복구 성공] 인벤 출석·마블 | {state["attempts"]}번째 시도 성공{suffix}\n')
         elif state['notice'] == 'failed':
-            cause = '재시도 중단: ' + GUIDES[state['stop_reason']][0] if state.get('stop_reason') else '2회 시도 후 실패'
+            cause = '재시도 중단: ' + GUIDES[state['stop_reason']][0] if state.get('stop_reason') else f'{state["attempts"]}회 시도 후 실패'
             atomic_write(Path('notification-title.txt'), f'[최종 실패] 인벤 출석·마블 | {cause}\n')
         if state['notice']:
             with open('notification-report.md', 'a') as stream:
@@ -277,13 +307,14 @@ def main():
                 if state.get('stop_reason'):
                     stream.write('- 다시 시도해도 해결되지 않는 상태라 이번 회차의 예약 재시도를 중단했습니다. 위 확인할 사항을 처리한 뒤 직접 실행하세요.\n')
                 elif state['notice'] == 'failed':
-                    stream.write('- 08시 실행과 09시 재시도까지 총 2회 실패했습니다. 오늘 자동 재시도는 중단했으며, 아래 실행 상세에서 원인을 확인할 수 있습니다.\n')
+                    stream.write(f'- 재시도까지 총 {state["attempts"]}회 실패했습니다. 이번 회차의 자동 재시도는 중단했으며, 아래 실행 상세에서 원인을 확인할 수 있습니다.\n')
                 elif state['status'] == 'completed':
                     stream.write('- 처리 완료. 다음 정규 실행은 오전 8시입니다.\n')
                 else:
-                    stream.write('- 09시 재시도에서 복구에 성공했습니다.\n')
+                    stream.write('- 재시도에서 복구에 성공했습니다.\n')
         report_id = state.get('notice_id', '') if state.get('notice') else ''
-        output(notify=bool(state['notice']), report_id=report_id)
+        output(notify=bool(state['notice']), report_id=report_id,
+               retry=bool(state.get('retry_queued')), retry_number=state.get('connect_retries', 0))
         return
     if not plan['managed']:
         if args.command == 'notify':
