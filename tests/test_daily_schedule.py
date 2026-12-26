@@ -81,6 +81,58 @@ class DailyScheduleTests(unittest.TestCase):
         self.assertIsNone(state['notice'])
         self.assertEqual(daily.decide(state, at(9, 7))[0], 'run')
 
+    DROPPED = {'status': 'stopped', 'phase': daily.LOGIN_PHASE, 'failure': {'code': 'NETWORK'},
+               'network_diagnostic': {'phase': daily.LOGIN_PHASE}}
+
+    def test_dropped_login_page_retries_three_times_then_sends_one_email(self):
+        state = self.new_state()
+        for number in (1, 2, 3):
+            state = daily.finish(state, self.DROPPED, at(8, number * 5))
+            self.assertTrue(state['retry_queued'])
+            self.assertEqual(state['connect_retries'], number)
+            self.assertIsNone(state['notice'])
+            daily.validate_state(state)
+        state = daily.finish(state, self.DROPPED, at(8, 30))
+        self.assertEqual(state['notice'], 'failed')
+        self.assertNotIn('retry_queued', state)
+        self.assertNotIn('connect_retries', state)
+        state['notice'] = None
+        self.assertEqual(daily.decide(state, at(10))[0], 'idle')
+
+    def test_dropped_login_page_recovers_and_clears_retry_state(self):
+        state = daily.finish(self.new_state(), self.DROPPED, at(8, 3))
+        state = daily.finish(state, {'status': 'completed'}, at(8, 8))
+        self.assertEqual((state['status'], state['notice']), ('completed', 'recovered'))
+        self.assertNotIn('retry_queued', state)
+        self.assertNotIn('connect_retries', state)
+
+    def test_lost_queued_retry_falls_back_to_the_hourly_tick(self):
+        state = self.new_state()
+        for minute in (3, 8):
+            state = daily.finish(state, self.DROPPED, at(8, minute))
+        self.assertEqual(daily.decide(state, at(8, 50))[0], 'idle')
+        self.assertEqual(daily.decide(state, at(9, 7))[0], 'run')
+
+    def test_other_failures_never_queue_a_fresh_runner(self):
+        cases = (
+            {**self.DROPPED, 'login_request_submitted': True},
+            {**self.DROPPED, 'phase': '마블 페이지 연결'},
+            {**self.DROPPED, 'network_diagnostic': {'phase': '마블 페이지 연결'}},
+            {**self.DROPPED, 'network_diagnostic': None},  # HTTP 4xx refusal
+            {**self.DROPPED, 'failure': {'code': 'SITE_BLOCKED'}},
+            {**self.DROPPED, 'failure': {'code': 'CAPTCHA_REQUIRED'}},
+            {'status': 'stopped'}, None,
+        )
+        for result in cases:
+            with self.subTest(result=result):
+                self.assertNotIn('retry_queued', daily.finish(self.new_state(), result, at(8, 3)))
+
+    def test_retry_counter_is_bounded_in_persisted_state(self):
+        state = daily.finish(self.new_state(), self.DROPPED, at(8, 3))
+        for bad in (-1, 4, True, '1'):
+            with self.assertRaises(ValueError):
+                daily.validate_state({**state, 'connect_retries': bad})
+
     def test_monthly_maintenance_also_stops_after_two_attempts_and_emails(self):
         state = daily.finish(self.new_state(), {'status': 'stopped', 'failure': {'code': 'SITE_MAINTENANCE'}}, at(8, 3))
         state = daily.finish(state, {'status': 'stopped', 'failure': {'code': 'SITE_MAINTENANCE'}}, at(9, 3))

@@ -265,6 +265,22 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      # Inven drops connections from some runners; a new run gets a different one.
+      # daily_schedule.py allows this only before login and at most three times.
+      - name: Retry on a fresh runner after a dropped login page
+        id: reconnect
+        if: ${{ always() && !cancelled() && steps.notice.outputs.retry == 'true' && steps.state_artifact.outcome == 'success' && (env.RUN_MODE == 'full' || env.RUN_MODE == 'free') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RETRY_NUMBER: ${{ steps.notice.outputs.retry_number }}
+        run: |
+          sleep $((RETRY_NUMBER * 120))
+          gh api --method POST "repos/$GH_REPO/actions/workflows/inven.yml/dispatches" \
+            -f ref=main \
+            -f "inputs[mode]=$RUN_MODE"
+          echo "::warning title=Inven connection dropped::Stopped before login; retry $RETRY_NUMBER of 3 was queued on a fresh runner."
+
       - name: Resume queued manual FULL after pending notice delivery
         id: resume
         if: ${{ always() && !cancelled() && steps.daily.outputs.resume_after_notice == 'true' && steps.gmail.outcome == 'success' && steps.acknowledge.outcome == 'success' && steps.state_artifact.outcome == 'success' }}
@@ -298,8 +314,13 @@ jobs:
           OUTCOME_GMAIL: ${{ steps.gmail.outcome }}
           RESUME_REQUIRED: ${{ steps.daily.outputs.resume_after_notice }}
           OUTCOME_RESUME: ${{ steps.resume.outcome }}
+          OUTCOME_RECONNECT: ${{ steps.reconnect.outcome }}
         shell: bash
         run: |
+          if [[ "$OUTCOME_RECONNECT" == "success" && "$OUTCOME_INSTALL" == "success" && "$OUTCOME_CHECKS" == "success" ]]; then
+            echo "Stopped before login; the queued retry decides the final result."
+            exit 0
+          fi
           if [[ "$RUN_REQUESTED" == "true" && "$RUN_MODE" != notify_* ]]; then
             for item in "Install:$OUTCOME_INSTALL" "Offline checks:$OUTCOME_CHECKS" "Run:$OUTCOME_RUN"; do
               name="${item%%:*}"
