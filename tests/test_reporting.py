@@ -253,21 +253,30 @@ class ReportingTests(unittest.TestCase):
                 bot.goto = MagicMock(side_effect=visit)
                 with patch('main.datetime') as clock:
                     clock.now.return_value = datetime(2026,11,day,hour,minute)
-                    with self.assertRaises(StopRun) as caught:
+                    if blocked:
+                        # Deferral is not a failure: no exception, no page visit.
                         bot.marble()
-                self.assertEqual(caught.exception.code, 'SITE_MAINTENANCE' if blocked else 'SITE_ERROR')
+                    else:
+                        with self.assertRaises(StopRun) as caught:
+                            bot.marble()
+                        self.assertEqual(caught.exception.code, 'SITE_ERROR')
                 if blocked:
                     bot.goto.assert_not_called()
                     self.assertEqual(bot.report['purchase_cost'], 0)
                     self.assertEqual(bot.report['free_rolls'], 0)
                     self.assertEqual(bot.report['paid_rolls'], 0)
-                    self.assertIn('매월 1일 03:50~11:00', str(caught.exception))
-                    bot.marble = lambda: (_ for _ in ()).throw(caught.exception)
+                    self.assertNotIn('failure', bot.report)
+                    self.assertTrue(bot.report['marble_deferred_until'].startswith('2026-11-01T11:00:00'))
+                    self.assertIn('11:00 이후로 연기', bot.report['marble'])
+                    # Attendance notes are still read after a deferral.
                     bot.read_attendance_notes = MagicMock()
-                    with self.assertRaises(StopRun): bot.complete_daily_tasks()
+                    with patch('main.datetime') as clock:
+                        clock.now.return_value = datetime(2026,11,day,hour,minute)
+                        bot.complete_daily_tasks()
                     bot.read_attendance_notes.assert_called_once()
                 else:
                     bot.goto.assert_called_once_with('https://imart.inven.co.kr/imarble/')
+                    self.assertNotIn('marble_deferred_until', bot.report)
 
 
     def test_maintenance_dialog_preserves_failure_but_allows_inbox(self):
@@ -348,6 +357,22 @@ class ReportingTests(unittest.TestCase):
         self.assertTrue(notification_title(maintenance).startswith('[점검으로 건너뜀]'))
         self.assertIn('인벤 점검 중', notification_title(maintenance))
         self.assertFalse(notification_title(base_report()).startswith('[성공]'))
+
+    def test_deferred_marble_report_is_not_a_failure(self):
+        from reporting import notification_title
+        report = base_report() | {
+            'status': 'deferred', 'attendance': '출석 완료', 'purchase_cost': 0,
+            'marble': '매월 1일 정기 정보 갱신(03:50~11:00)으로 11:00 이후로 연기',
+            'marble_deferred_until': '2026-11-01T11:00:00+09:00'}
+        self.assertTrue(notification_title(report).startswith('[마블 연기]'))
+        body = render(report)
+        self.assertIn('실패가 아니며', body)
+        self.assertIn('11:00 이후 수행 예정이라 아직 없음', body)
+        self.assertNotIn('오후 8시', body)
+        # Generic maintenance guidance must match the hourly-slot retry.
+        guide = render(failure(base_report(), 'SITE_MAINTENANCE'))
+        self.assertIn('다음 시간 슬롯 예약', guide)
+        self.assertNotIn('오후 8시', guide)
 
     def test_success_report_calculates_cost_and_keeps_attendance_separate(self):
         report = base_report() | {'status': 'completed', 'attendance_reward_label': '100 경험치',

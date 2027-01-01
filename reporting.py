@@ -13,7 +13,7 @@ GUIDES = {
     'PASSWORD_CHANGE_REQUIRED': ('인벤이 비밀번호 변경을 요구해 로그인하지 못했습니다.', '비밀번호 변경 안내가 표시됐고 본인 계정이 확인되지 않았습니다. 다시 시도해도 같은 화면이 나올 가능성이 큽니다.', ['인벤에 직접 로그인해 비밀번호 변경 화면을 처리하세요.', '비밀번호를 바꿨다면 GitHub Secrets의 INVEN_PASSWORD를 직접 갱신하세요. 채팅이나 이슈에는 적지 마세요.', 'Actions에서 mode=check로 로그인만 점검하세요.']),
     'CAPTCHA_REQUIRED': ('인벤이 캡차(자동입력 방지) 확인을 요구해 멈췄습니다.', '반복 접속이나 새로운 접속 환경 때문에 사람 확인이 필요할 수 있습니다. 프로그램은 캡차를 풀거나 우회하지 않습니다.', ['반복 실행하지 말고 인벤에 직접 로그인해 캡차가 나오는지 확인하세요.', '직접 로그인이 정상이면 시간을 두고 mode=check로 점검하세요.']),
     'SESSION_EXPIRED': ('작업 도중 로그인 상태가 풀렸습니다.', '세션 만료 또는 다른 곳에서의 로그인·비밀번호 변경일 수 있습니다. 일부 작업은 이미 처리되었을 수 있습니다.', ['아래 완료된 작업과 인벤 마블의 보상·구매 내역을 먼저 확인하세요.', '인벤에 직접 로그인해 추가 인증이나 안내가 있는지 확인하세요.', '확인 뒤 mode=check로 점검하고, 정상이면 직접 다시 실행하세요.']),
-    'SITE_MAINTENANCE': ('인벤 점검 중으로 해당 작업을 건너뛰었습니다.', '사이트의 점검 안내 또는 매월 1일 03:50~11:00(한국시간) 정기 정보 갱신 규칙을 확인했습니다.', ['점검이 끝나면 다음 오전 8시 또는 오후 8시 예약에서 다시 확인합니다.', '비밀번호 변경이나 주사위 재구매는 필요하지 않습니다.']),
+    'SITE_MAINTENANCE': ('인벤 점검 중으로 해당 작업을 건너뛰었습니다.', '사이트의 현재 점검 안내를 확인했습니다. 매월 1일 03:50~11:00(한국시간) 마블 정기 정보 갱신은 실패로 처리하지 않고 11:00 이후 첫 시간 슬롯으로 연기합니다.', ['점검이 끝나면 다음 시간 슬롯 예약에서 다시 확인합니다.', '비밀번호 변경이나 주사위 재구매는 필요하지 않습니다.']),
     'NOTES_READ': ('출석 보상 쪽지의 읽음 처리를 완료하지 못했습니다.', '쪽지함 화면 변경, 로그인 상태 또는 목록·읽음 확인 지연일 수 있습니다. 출석과 마블 결과는 아래 완료 내역을 따로 확인하세요.', ['인벤 쪽지함에서 오늘 관리자가 보낸 [인벤 출석체크] 보상 쪽지가 읽음 상태인지 확인하세요.', '이미 받은 보상을 다시 받거나 주사위를 다시 구매할 필요는 없습니다.', '반복되면 실행 링크와 중단 단계를 보내 쪽지함 처리 수정을 요청하세요.']),
     'CONFIG_MISSING': ('인벤 로그인 정보가 등록되지 않았습니다.', 'GitHub에 저장된 아이디 또는 비밀번호가 비어 있을 수 있습니다.', ['저장소 Settings → Secrets and variables → Actions를 여세요.', 'INVEN_ID와 INVEN_PASSWORD를 직접 등록하거나 수정하세요. 채팅이나 이슈에는 적지 마세요.', 'Actions에서 mode=check로 로그인만 점검하세요.']),
     'AUTH_FAILED': ('로그인을 완료하지 못했습니다.', '비밀번호 변경, 추가 인증 또는 인벤의 일시적인 로그인 오류일 수 있습니다. 비밀번호 오류로 단정하지 않습니다.', ['직접 인벤에 로그인해 아이디·비밀번호와 추가 인증 여부를 확인하세요.', '비밀번호를 바꿨다면 GitHub의 INVEN_PASSWORD를 직접 갱신하세요.', '로그인이 정상인 것을 확인한 뒤 Actions에서 mode=check를 실행하세요.']),
@@ -53,7 +53,8 @@ def notification_label(report):
     f = report.get('failure')
     if f:
         return '점검으로 건너뜀' if f['code'] == 'SITE_MAINTENANCE' else '실패'
-    return {'completed': '성공', 'check_passed': '연결 검사 성공'}.get(report.get('status'), '결과 확인 필요')
+    return {'completed': '성공', 'check_passed': '연결 검사 성공',
+            'deferred': '마블 연기'}.get(report.get('status'), '결과 확인 필요')
 
 
 def notification_title(report):
@@ -68,6 +69,8 @@ def notification_title(report):
     f = report.get('failure')
     if f:
         detail = '인벤 점검 중' if f['code'] == 'SITE_MAINTENANCE' else report.get('phase', '실행 준비')
+    elif report.get('status') == 'deferred':
+        detail = '11:00 이후 마블 수행 예정'
     elif report.get('status') == 'check_passed':
         detail = '보상·구매·쪽지 읽음 처리 없음'
     elif report.get('marble_gross_ini') is not None and report.get('purchase_cost') is not None:
@@ -91,6 +94,8 @@ def render(report):
                 and report.get('purchase_cost') == 0 and '이미 출석' in report.get('attendance', '')
                 and '이미 읽' in report.get('notes', '')):
             lines += ['중복 방지 정상: 이미 처리된 출석·주사위·쪽지를 다시 처리하거나 구매하지 않았습니다.']
+    elif report.get('status') == 'deferred':
+        lines += ['**결과: 출석 등 나머지 작업은 마쳤고, 마블은 매월 1일 정기 정보 갱신(03:50~11:00)으로 11:00 이후 첫 시간 슬롯으로 연기했습니다. 실패가 아니며, 연기만으로는 메일을 보내지 않습니다.**']
     elif report.get('status') == 'check_passed':
         lines += ['**결과: 연결 검사 성공. 출석 보상·주사위·쪽지 읽음 처리는 하지 않았습니다.**']
     else:
@@ -147,6 +152,9 @@ def render(report):
             # Calculate from confirmed income and cost, never from a cached net.
             lines += [f"- **마블 순보상:** 경험치 {net['experience']} · 베니 {net['beni']} · **이니 {gross - cost:+,}**",
                       f"- **이니 정산:** 획득 {gross:,} − 구매비 {cost:,} = **순이니 {gross - cost:+,}**"]
+        elif report.get('status') == 'deferred':
+            lines += ['- 마블 순보상: 11:00 이후 수행 예정이라 아직 없음', '',
+                      '- 실제 구매비: 0이니 (연기된 실행에서는 구매하지 않음)']
         else:
             lines += ['- 마블 순보상: 확인 불가 (0으로 간주하지 않음)', '']
             if cost is not None:

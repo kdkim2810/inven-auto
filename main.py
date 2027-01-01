@@ -618,12 +618,14 @@ class Bot:
         # Published restriction applies only to marble, in Korean local time.
         # 03:50 is inclusive; play may resume at 11:00 on the first day.
         if now.day == 1 and 230 <= now.hour * 60 + now.minute < 660:
-            reason = '인벤 점검 중: 매월 1일 03:50~11:00 마블 정보 갱신으로 이용 불가(한국시간)'
-            self.report['maintenance_reason'] = reason
+            # Monthly reset window: not a failure. Attendance and notes still
+            # run; daily_schedule.py keeps the cycle pending and reruns at the
+            # first hourly slot at/after 11:00 so marble happens the same day.
+            resume = now.replace(hour=11, minute=0, second=0, microsecond=0)
+            self.report['marble_deferred_until'] = resume.isoformat(timespec='seconds')
             self.report['purchase_cost'] = 0
-            self.report['marble_gross_ini'] = 0
-            self.report['marble_net'] = {'experience': 0, 'ini': 0, 'beni': 0}
-            raise StopRun(reason, 'SITE_MAINTENANCE')
+            self.report['marble'] = '매월 1일 정기 정보 갱신(03:50~11:00)으로 11:00 이후로 연기'
+            return
         self.report["phase"] = "마블 페이지 연결"
         self.goto(BASE + "/imarble/")
         if self.page.get_by_role("button", name="로그인", exact=True).count():
@@ -772,8 +774,12 @@ def main():
                 if not args.check_only:
                     bot.capture_experience_after()
                 bot.guard()
-                report['status'] = 'check_passed' if args.check_only else 'completed'
-                report['phase'] = '전체 처리 및 손익 확인 완료'
+                if report.get('marble_deferred_until'):
+                    report['status'] = 'deferred'
+                    report['phase'] = '출석·쪽지 처리 완료; 마블은 11:00 이후로 연기'
+                else:
+                    report['status'] = 'check_passed' if args.check_only else 'completed'
+                    report['phase'] = '전체 처리 및 손익 확인 완료'
             except Exception as exc:
                 record_error(report, bot.classify(exc) if bot else exc)
             finally:
@@ -797,7 +803,7 @@ def main():
             record_error(report, exc)
     log_failure(report)
     publish(report)
-    return 0 if report['status'] in ('completed', 'check_passed') else 1
+    return 0 if report['status'] in ('completed', 'check_passed', 'deferred') else 1
 
 
 if __name__ == '__main__':
