@@ -133,13 +133,75 @@ class DailyScheduleTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 daily.validate_state({**state, 'connect_retries': bad})
 
-    def test_monthly_maintenance_also_stops_after_two_attempts_and_emails(self):
+    def test_generic_maintenance_still_stops_after_two_attempts_and_emails(self):
         state = daily.finish(self.new_state(), {'status': 'stopped', 'failure': {'code': 'SITE_MAINTENANCE'}}, at(8, 3))
         state = daily.finish(state, {'status': 'stopped', 'failure': {'code': 'SITE_MAINTENANCE'}}, at(9, 3))
         self.assertEqual(state['notice'], 'failed')
         self.assertEqual(state['attempts'], 2)
         state['notice'] = None
         self.assertEqual(daily.decide(state, at(10, 7))[0], 'idle')
+
+    DEFERRED = {'status': 'deferred',
+                'marble_deferred_until': '2026-11-01T11:00:00+09:00'}
+
+    def test_first_day_marble_deferral_waits_until_1100_without_mail_or_attempt(self):
+        action, state = daily.decide({}, at(8, 7, day=1))
+        self.assertEqual(action, 'run')
+        state = daily.finish(state, self.DEFERRED, at(8, 10, day=1))
+        # No failure mail, no attempt consumed, cycle stays pending.
+        self.assertEqual(state['status'], 'pending')
+        self.assertIsNone(state['notice'])
+        self.assertEqual(state['attempts'], 0)
+        daily.validate_state(state)
+        # Hourly ticks inside the reset window stay idle.
+        for hour, minute in ((9, 7), (10, 7), (10, 59)):
+            self.assertEqual(daily.decide(state, at(hour, minute, day=1))[0], 'idle')
+        # First slot at/after 11:00 runs marble the same day.
+        self.assertEqual(daily.decide(state, at(11, 7, day=1))[0], 'run')
+        state = daily.finish(state, {'status': 'completed'}, at(11, 10, day=1))
+        self.assertEqual(state['status'], 'completed')
+        self.assertEqual(state['attempts'], 1)
+        self.assertEqual(state['notice'], 'initial')
+        self.assertNotIn('marble_deferred_until', state)
+        state['notice'] = None
+        self.assertEqual(daily.decide(state, at(12, 7, day=1))[0], 'idle')
+
+    def test_deferral_after_exhausted_attempts_still_runs_at_1100(self):
+        state = {'cycle': '2026-11-01', 'attempts': 2, 'status': 'pending', 'notice': None}
+        state = daily.finish(state, self.DEFERRED, at(9, 10, day=1))
+        self.assertEqual(state['attempts'], 2)
+        self.assertIsNone(state['notice'])
+        self.assertEqual(daily.decide(state, at(10, 7, day=1))[0], 'idle')
+        self.assertEqual(daily.decide(state, at(11, 7, day=1))[0], 'run')
+        # A failure then still produces the final mail.
+        state = daily.finish(state, {'status': 'stopped', 'failure': {}}, at(11, 10, day=1))
+        self.assertEqual(state['notice'], 'failed')
+        self.assertNotIn('marble_deferred_until', state)
+
+    def test_malformed_deferral_result_is_treated_as_failure(self):
+        for result in ({'status': 'deferred'},
+                       {'status': 'deferred', 'marble_deferred_until': 'soon'},
+                       {'status': 'deferred', 'marble_deferred_until': '2026-11-01T11:00:00'},
+                       {**self.DEFERRED, 'failure': {'code': 'SITE_MAINTENANCE'}}):
+            with self.subTest(result=result):
+                state = daily.finish(self.new_state(), result, at(8, 3, day=1))
+                self.assertEqual(state['attempts'], 1)
+                self.assertNotIn('marble_deferred_until', state)
+
+    def test_manual_full_before_1100_on_first_day_defers_again_without_mail(self):
+        deferred = {'cycle': '2026-11-01', 'attempts': 0, 'status': 'pending',
+                    'notice': None, 'marble_deferred_until': '2026-11-01T11:00:00+09:00'}
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
+                patch.dict(os.environ, {'GITHUB_OUTPUT': 'outputs', 'GITHUB_EVENT_NAME': 'workflow_dispatch',
+                                        'RUN_MODE': 'full', 'FORCE_RUN': 'false'}), \
+                patch('sys.argv', ['daily_schedule.py', 'gate']), \
+                patch.object(daily, 'load_previous', return_value=dict(deferred)), \
+                patch.object(daily, 'now', return_value=at(9, 30, day=1)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            daily.main()
+            # Manual dispatch still runs immediately; main.py defers marble
+            # again and finish() keeps it pending with no mail (tested above).
+            self.assertIn('run=true', Path('outputs').read_text())
 
     def test_pending_notice_survives_cycle_rollover_until_gmail_acknowledges(self):
         state = {'cycle': '2026-11-10', 'attempts': 2, 'status': 'pending', 'notice': 'failed'}
@@ -342,6 +404,7 @@ class DailyScheduleTests(unittest.TestCase):
             {'cycle': 'not-a-date'},
             {'queued_manual_full': 'yes'},
             {'last_attempt_at': '2026-11-11T08:00:00'},
+            {'marble_deferred_until': '2026-11-01T11:00:00'},
         ):
             with self.subTest(patch_values=patch_values):
                 with self.assertRaises(ValueError):

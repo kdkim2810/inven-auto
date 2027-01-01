@@ -2,6 +2,11 @@
 
 Inven resets connections from some GitHub runners. When that happens on the login
 page, before credentials are sent, the run is repeated on a fresh runner instead.
+
+On the 1st of each month marble is unavailable 03:50-11:00 KST for its regular
+information reset. That window defers marble instead of failing: the cycle stays
+pending without consuming an attempt, and the first hourly slot at/after 11:00
+reruns (attendance is idempotent, so only marble is newly processed).
 """
 import argparse
 from datetime import datetime, timedelta
@@ -57,7 +62,7 @@ def validate_state(state):
         raise ValueError('Invalid daily state notice; stop rather than lose a pending notification')
     if 'notice_id' in state and (not isinstance(state['notice_id'], str) or not state['notice_id'].strip()):
         raise ValueError('Invalid daily state notice ID; stop rather than risk duplicate delivery')
-    for key in ('last_attempt_at', 'notice_sent_at'):
+    for key in ('last_attempt_at', 'notice_sent_at', 'marble_deferred_until'):
         if key in state:
             try:
                 stamp = datetime.fromisoformat(state[key])
@@ -91,9 +96,16 @@ def decide(state, current):
         if current.astimezone(KST).hour < 8:
             return 'idle', state
         state = {'cycle': cycle, 'attempts': 0, 'status': 'pending', 'notice': None}
+    if state.get('status') == 'completed' or state.get('stop_reason'):
+        return 'idle', state
+    if state.get('marble_deferred_until'):
+        # Monthly marble reset: wait out the window, then run even if the
+        # ordinary attempts are exhausted; the deferral itself is no failure.
+        resume = datetime.fromisoformat(state['marble_deferred_until'])
+        return ('run' if current >= resume else 'idle'), state
     # A queued fresh-runner retry that never started falls back to the hourly tick.
     exhausted = state.get('attempts', 0) >= 2 and not state.get('retry_queued')
-    if state.get('status') == 'completed' or exhausted or state.get('stop_reason'):
+    if exhausted:
         return 'idle', state
     if state.get('last_attempt_at'):
         last = datetime.fromisoformat(state['last_attempt_at'])
@@ -114,10 +126,33 @@ def failed_before_login(result):
             result.get('phase') == LOGIN_PHASE)
 
 
+def deferred_until(result):
+    """Resume time when marble was deferred for the monthly reset, else None."""
+    if not isinstance(result, dict) or result.get('status') != 'deferred' or result.get('failure'):
+        return None
+    try:
+        resume = datetime.fromisoformat(result['marble_deferred_until'])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return resume if resume.tzinfo is not None else None
+
+
 def finish(state, result, current):
     state = dict(state)
     retries = state.pop('connect_retries', 0)
     state.pop('retry_queued', None)
+    resume = deferred_until(result)
+    if resume is not None:
+        # Not a failure and not an attempt: keep the cycle pending, send no
+        # mail, and let decide() rerun at the first slot at/after resume.
+        state['status'] = 'pending'
+        state['notice'] = None
+        state.pop('notice_id', None)
+        state.pop('stop_reason', None)
+        state['marble_deferred_until'] = resume.isoformat(timespec='seconds')
+        state['last_attempt_at'] = current.isoformat()
+        return state
+    state.pop('marble_deferred_until', None)
     first = state['attempts'] == 0
     state['attempts'] += 1
     state['last_attempt_at'] = current.isoformat()
@@ -292,7 +327,9 @@ def main():
             output(notify=plan['action'] == 'notify', report_id=report_id)
             return
         result = json.loads(Path('result.json').read_text())
-        state = finish(json.loads(STATE.read_text()), result, current)
+        previous = json.loads(STATE.read_text())
+        was_deferred = bool(previous.get('marble_deferred_until'))
+        state = finish(previous, result, current)
         atomic_write(STATE, json.dumps(state, ensure_ascii=False))
         if state['notice'] == 'recovered':
             suffix = ' · 해피대낙 세션 갱신 필요' if '해피대낙 세션 갱신 필요' in Path('notification-title.txt').read_text() else ''
@@ -304,6 +341,10 @@ def main():
             with open('notification-report.md', 'a') as stream:
                 stream.write('\n#### 예약 실행\n\n')
                 stream.write(f'- 이번 회차 시도: {state["attempts"]}회\n')
+                if was_deferred:
+                    stream.write('- 매월 1일 정기 정보 갱신으로 11:00 이후로 연기했던 마블을 이번 실행에서 처리했습니다.\n'
+                                 if state['status'] == 'completed' else
+                                 '- 매월 1일 정기 정보 갱신으로 연기했던 마블 실행 결과입니다.\n')
                 if state.get('stop_reason'):
                     stream.write('- 다시 시도해도 해결되지 않는 상태라 이번 회차의 예약 재시도를 중단했습니다. 위 확인할 사항을 처리한 뒤 직접 실행하세요.\n')
                 elif state['notice'] == 'failed':
